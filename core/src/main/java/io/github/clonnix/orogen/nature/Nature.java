@@ -125,6 +125,12 @@ public final class Nature {
         forest *= smooth(-0.42 - 0.3 * forest, 0.05, open + 0.3 * forest);
         forest *= 1 - 0.6 * smooth(0.9, 1.7, steep);
 
+        // Room to build a first house. The middle of the world is where players start.
+        double fromStart = Math.sqrt((double) x * x + (double) z * z);
+        forest *= 0.3 + 0.7 * smooth(60, 220, fromStart + 70 * groves.at(x * 3.0, z * 3.0));
+        // Even a rain forest has more open places than trunks standing side by side.
+        forest *= 0.72;
+
         boolean wet = ground.riverDistance < 34 && above < 9;
 
         if (wet && warm > -0.3 && warm < WARM + 0.1 && cold < 0.35) {

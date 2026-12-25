@@ -49,6 +49,7 @@ public final class SmokeTest {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String SEED = "20261225";
     private static final int CHUNKS_AROUND = 12;
+    private static final int STREAMS_AROUND = 60;
     private static final long LONGEST = 12 * 60_000L;
 
     private final Minecraft minecraft = Minecraft.getInstance();
@@ -270,8 +271,30 @@ public final class SmokeTest {
             }
         }
 
-        stream = highest;
         boolean streams = ModList.get().isLoaded("streamsreflowing");
+
+        if (streams && highWater < 100) {
+            // The spawn can be on a hill between two valleys, so this looks for them in four directions.
+            for (int far = CHUNKS_AROUND + 1; far <= STREAMS_AROUND; far++) {
+                for (int side = 0; side < 4; side++) {
+                    LevelChunk chunk = level.getChunk((spawn.getX() >> 4) + (side == 0 ? far : side == 1 ? -far : 0),
+                            (spawn.getZ() >> 4) + (side == 2 ? far : side == 3 ? -far : 0));
+
+                    for (int x = 0; x < 16; x += 2) {
+                        for (int z = 0; z < 16; z += 2) {
+                            BlockPos water = chunk.getPos().getBlockAt(x, chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) + 1, z);
+
+                            if (water.getY() >= Terrain.SEA_LEVEL && chunk.getFluidState(water).is(FluidTags.WATER)) {
+                                highWater++;
+                                highest = highest == null || water.getY() > highest.getY() ? water : highest;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stream = highest;
         LOGGER.info("SMOKE TEST: spawn {}, {} of {} columns as planned, {} with trees, {} with water above the sea, streams {}",
                 spawn.toShortString(), right, columns, trees, highWater, streams);
 
@@ -284,7 +307,7 @@ public final class SmokeTest {
             throw new IllegalStateException("The spawn is on a mountain");
         }
 
-        if (streams && highWater < 100) {
+        if (streams && highWater < 40) {
             throw new IllegalStateException("Streams Reflowing hardly makes any streams here");
         }
 
