@@ -23,7 +23,7 @@ Each stage only reads what earlier ones have made. Nothing later may contradict 
 | 4 | Rivers | `planet/Drainage` | 1, 2, 3 | where water flows, how much of it |
 | 5 | Land | `terrain/Terrain` | 1 to 4 | coasts, mountains, valleys, hills at the size of blocks |
 | 6 | Valleys | `terrain/Landscape`, `terrain/Erosion` | 5 | side valleys by stream power, gullies |
-| 7 | Rock | `terrain/Rocks` | 1, 5, 6 | layers of rock, scree |
+| 7 | Rock | `terrain/Geology`, `terrain/Rocks` | 1, 3 | kind and hardness of the rock (used by 5 and 6), layers, scree |
 | 8 | Biome numbers | `terrain/Terrain` | 3, 5, 6 | what Minecraft picks its biomes with |
 | 9 | Plants | `nature/Nature` | 3, 5, 6, 7 | trees, dead wood, soil under trees, boulders |
 
@@ -88,7 +88,8 @@ little rain gets into the middle of cold continents.
 | How much could evaporate: 300 + 45 x temperature mm | Estimate | - |
 | Width grows with the square root of the water | Measured as a power law, exponent from memory | S13 |
 
-All large rivers are at the height of the sea, because water in Minecraft cannot lie on a slope. Rivers on slopes are left to
+All large rivers are at the height of the sea, because water in Minecraft cannot lie on a slope. So they begin at the foot of
+mountains, not on them. Rivers on slopes are left to
 Streams Reflowing. There are no basins without an outlet, no lakes that a river runs through, no seasons in the flow and no
 groundwater.
 
@@ -100,7 +101,14 @@ groundwater.
 | Small stones stay close to a cliff, and large ones roll the farthest | Measured | S15 |
 | Rivers near mountains split around islands of gravel | Measured, simplified | S16 |
 | Volcanic rock near arcs, slate and granite in folded land, limestone on flat land that seas have covered | Simplified | - |
-| Hardness of the ground | Noise. It does **not** follow the kind of rock yet | - |
+| Harder rock makes steeper ground and higher hills | Measured, simplified | S14, S18 |
+| How hard each kind is: 0.72 for slate to 1.35 for granite. Real differences are larger: quartzite makes river beds 1.5 to 6 times steeper | Estimate, kept small so that land stays walkable | S18 |
+| Sinkholes only in limestone with enough rain. Dry limestone stands as cliffs | Measured | S19, S20 |
+| Sinkholes 4 to 12 blocks deep. Real ones are 0.3 to over 30 m deep | Measured, smaller for the game | S19 |
+| Mesas in dry land: a hard layer protects the soft rock below it | Measured, simplified. Noise decides where one stands | S21 |
+| Wind keeps hard tops free of dunes | Estimate | - |
+
+Rock has the same kind from top to bottom. Layers only change its color and its ledges.
 
 ## 9. Plants
 
@@ -108,27 +116,37 @@ groundwater.
 |---|---|---|
 | Trees get small and crooked towards the tree line, which is lower on slopes without sun | Measured | S17 |
 | Which kind likes which warmth and rain | Estimate, from common knowledge of these trees | - |
+| Ferns in shade, flowers in open places, reeds at the water, all in drifts | Estimate | - |
 
 ## What is not there yet
 
 Asked for, and not part of the generator. Nothing here is hidden behind a placeholder.
 
-- Rock that decides how hard the ground is, how it drains and which landforms it gets. Karst, sinkholes, hoodoos, mesas and
-  volcanic cones as shapes of their own.
+- Rock that decides how the ground drains. Hoodoos, canyons and volcanic cones as shapes of their own. Caves that belong to
+  the sinkholes above them.
 - Glaciers: ice that carves valleys, cirques and fjords, and moraines. Round valleys exist, but noise decides where.
 - Coasts made by waves and sand: barrier islands, lagoons, deltas, tidal flats, salt marshes, coral reefs by water temperature.
 - Soil with depth, acidity and nutrients.
 - Own biomes. Minecraft's are used, picked by climate.
-- Competition, age and fire in forests. Shrubs, grasses and water plants of our own.
+- Competition, age and fire in forests.
 - Lakes on rivers, basins without an outlet, waterfalls, oxbow lakes.
 
-The next stage should be rock that controls erosion, because soil, karst and coasts all need it.
+The next stage should be soil, which can now follow from rock, climate and slope.
+
+## Realistic, but playable
+
+Where nature would be no fun to play in, the game wins:
+
+- 43 % of the planet is land instead of 29 %.
+- The start has water within about 200 blocks, a mild climate, flat land and fewer trees.
+- At least 95 % of the land around a start can be reached on foot without digging. In the last measurement it was 99.9 %.
+- Every mesa has a slope on one side, and no sinkhole is too steep to climb out of.
 
 ## Checks
 
 `PlanetTest` fails when a river ends on land, runs in a circle or loses water, when high mountains are far from the edge of a
 plate, when climates jump or cover a very different part of the land than on earth, or when the ends of the map do not fit.
-`TerrainTest` looks for seams between tiles and for water in the wrong biome. `NatureTest` checks trees.
+`TerrainTest` looks for seams between tiles, water in the wrong biome, and starts that are bad to play in. `NatureTest` checks trees.
 
 `./gradlew :core:planetMaps` paints plates, height, temperature, rain, climates and rivers of a seed into `core/build/planet`.
 
@@ -155,6 +173,10 @@ Most were read as abstracts or excerpts, not as whole papers. Before using more 
 | S15 | US National Park Service, notes on scree and talus |
 | S16 | *Alluvial river*, and USGS Professional Paper 282-B on river patterns |
 | S17 | *Tree line*, Wikipedia |
+| S18 | Stock and Montgomery, 1999. https://earthref.org/ERR/42355 and, for quartzite, https://core.ac.uk/download/81048.pdf |
+| S19 | USGS, *Sinkholes*. https://www.usgs.gov/special-topics/water-science-school/science/sinkholes |
+| S20 | USGS Circular 1182, part 3 |
+| S21 | US National Park Service, *Arid and Semi-arid Region Landforms*. https://www.nps.gov/subjects/geology/arid-landforms.htm |
 
 **Data to use later, with its license checked first:** GEBCO, HydroSHEDS, WorldClim, SoilGrids. So far only an elevation model
 of the Appalachians was used, to compare valleys with.

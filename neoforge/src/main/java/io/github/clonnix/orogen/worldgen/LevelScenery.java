@@ -8,9 +8,11 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /** The chunk that is being generated, and the ones around it. */
@@ -79,6 +81,21 @@ final class LevelScenery implements Scenery {
     @Override
     public void place(int x, int y, int z, Material material, int axis) {
         BlockState state = MaterialBlocks.state(material);
+
+        // Plants need the right ground, and reeds need water next to them.
+        if (!state.canSurvive(level, place.set(x, y, z))) {
+            return;
+        }
+
+        if (material.isTall()) {
+            if (this.isFree(x, y + 1, z)) {
+                this.set(x, y, z, state);
+                this.set(x, y + 1, z, state.setValue(DoublePlantBlock.HALF, DoubleBlockHalf.UPPER));
+            }
+
+            return;
+        }
+
         this.set(x, y, z, state.hasProperty(RotatedPillarBlock.AXIS) ? state.setValue(RotatedPillarBlock.AXIS, AXES[axis]) : state);
     }
 

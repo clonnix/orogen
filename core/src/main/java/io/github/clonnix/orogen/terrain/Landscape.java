@@ -16,7 +16,7 @@ import java.util.concurrent.CompletableFuture;
 final class Landscape {
     /** The land without water. Has to give the same answer for the same place, whichever tile asks. */
     interface Land {
-        /** Fills in the height above the sea at 0, whether water ends here at 1 (0 or 1), and how high it may rise at 2. */
+        /** Fills in the height above the sea at 0, whether water ends here at 1, how high it may rise at 2, and hardness at 3. */
         void at(double x, double z, double[] result);
     }
 
@@ -163,7 +163,7 @@ final class Landscape {
         float[] uneven = new float[cells];
         float[] hard = new float[cells];
         boolean[] outlet = new boolean[cells];
-        double[] result = new double[3];
+        double[] result = new double[4];
 
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
@@ -176,8 +176,9 @@ final class Landscape {
                 // Rock is not equally hard everywhere. Without this, valleys would be straight lines.
                 double rock = noise.layered((startX + x) / 5.3, (startZ + z) / 5.3, 2, 0.6);
                 double grain = (noise.hash(startX + x, startZ + z) & 0xFFFF) / 65535.0 - 0.5;
-                hard[cell] = (float) (1 + 0.45 * noise.layered((startX + x) / 41.0 + 7.7, (startZ + z) / 41.0, 2, 0.5));
-                uneven[cell] = (float) Noise.clamp(1 + 0.45 * rock + 0.45 * grain, 0.5, 1.6);
+                hard[cell] = (float) (result[3] * (1 + 0.3 * noise.layered((startX + x) / 41.0 + 7.7, (startZ + z) / 41.0, 2, 0.5)));
+                // The average height has to stay, so this makes valleys in hard rock narrower and steeper than in soft rock.
+                uneven[cell] = (float) Noise.clamp(0.5 + 0.5 * result[3] + 0.45 * rock + 0.45 * grain, 0.5, 1.6);
             }
         }
 

@@ -64,6 +64,9 @@ public final class Terrain {
     private final Landscape landscape;
     private final Landmarks landmarks;
     private final Rocks rocks;
+    private final Geology geology;
+    private final Noise mesas;
+    private final Noise sinkholes;
 
     private final long seed;
     private final boolean hasPlanet;
@@ -102,6 +105,8 @@ public final class Terrain {
     private final double snowLine;
     private final double rainShadow;
     private final double duneAmount;
+    private final double mesaAmount;
+    private final double sinkholeAmount;
     private final double highest;
 
     /** Minecraft asks for the same place many times: once for the height, and once for every number of the biome. */
@@ -183,6 +188,11 @@ public final class Terrain {
         erosion = new Erosion(new Noise(seed, 20), 0.5 * erosionStrength, gullyWidth, layers);
         roughErosion = new Erosion(new Noise(seed, 20), 1, 340 * scale, 5);
         landscape = new Landscape(this::landWithoutWater, new Noise(seed, 24), 0.52 + 0.66 * steepness);
+        geology = new Geology(seed);
+        mesas = new Noise(seed, 54);
+        sinkholes = new Noise(seed, 55);
+        mesaAmount = settings.get(Setting.MESAS);
+        sinkholeAmount = settings.get(Setting.SINKHOLES);
         rocks = new Rocks(this, seed, settings);
         landmarks = new Landmarks(this, seed, settings);
     }
@@ -225,6 +235,7 @@ public final class Terrain {
         result[0] = Math.max(0, shape.height - SEA_LEVEL);
         result[1] = end ? 1 : 0;
         result[2] = result[0] * 1.7 + 12;
+        result[3] = shape.bedrock == null ? 1 : shape.bedrock.hardness();
     }
 
     /** What the big shapes are like at one place, before water cuts into them. */
@@ -245,6 +256,8 @@ public final class Terrain {
         double cliff;
         /** Null in worlds without a planet. */
         Planet.Place planet;
+        /** Null in the sea. */
+        Geology.Bedrock bedrock;
     }
 
     private static final class Remembered {
@@ -286,6 +299,20 @@ public final class Terrain {
         }).filter(this::isGoodStart);
     }
 
+    /** For a farm, a boat and fish. Nobody should have to look for it on the first day. */
+    private boolean hasWaterClose(Start place) {
+        for (int i = 0; i < 48; i++) {
+            double angle = 2 * Math.PI * (i % 16) / 16 + i / 16 * 0.13;
+            double far = 60 + 60 * (i / 16);
+
+            if (roughly(place.x + Math.cos(angle) * far, place.z + Math.sin(angle) * far).height < SEA_LEVEL - 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private boolean isGoodStart(Start place) {
         // The quick version sorts out most places, without a simulation.
         Ground middle = roughly(place.x, place.z);
@@ -297,7 +324,7 @@ public final class Terrain {
 
         double height = block(place.x, place.z).height;
 
-        if (height < SEA_LEVEL + 1 || height > SEA_LEVEL + 40) {
+        if (height < SEA_LEVEL + 1 || height > SEA_LEVEL + 40 || !hasWaterClose(place)) {
             return false;
         }
 
@@ -359,16 +386,18 @@ public final class Terrain {
         }
 
         Weather weather = weather(x, z, here);
-        height = addDunes(x, z, addLake(x, z, addLedges(x, z, height, slope), here), here, weather);
+        height = addSinkholes(x, z, addLake(x, z, addLedges(x, z, height, slope, here), here), here, weather);
+        double mesa = mesa(x, z, height, here, weather);
+        // Wind blows the sand off a hard top, and around it.
+        height = lerp(smoothstep(0, 4, mesa), addDunes(x, z, height, here, weather), height) + mesa;
         height = limit(height);
         Ground ground = new Ground();
         ground.inland = here.inland;
         ground.mountain = here.mountain;
         ground.riverDistance = here.riverDistance;
 
-        if (here.planet != null) {
-            ground.volcanic = here.planet.volcanoes;
-            ground.folded = here.planet.oldMountains;
+        if (here.bedrock != null) {
+            ground.rock = weather.temperature > 0.55 ? Rock.SANDSTONE : here.bedrock.rock();
         }
 
         ground.steepness = slope;
@@ -383,8 +412,9 @@ public final class Terrain {
      * Steep rock is made of layers. Soft ones crumble into slopes and ledges, hard ones stay as cliffs. The layers lie a bit
      * tilted, so a ledge can be a way up a mountain.
      */
-    private double addLedges(double x, double z, double height, double slope) {
-        double rocky = smoothstep(0.5, 0.95, slope) * ledgeAmount;
+    private double addLedges(double x, double z, double height, double slope, Shape shape) {
+        double layered = shape.bedrock == null ? 0.7 : shape.bedrock.layered();
+        double rocky = smoothstep(0.5, 0.95, slope) * ledgeAmount * Math.min(1, 1.25 * layered);
 
         if (rocky == 0 || height < SEA_LEVEL + 6) {
             return height;
@@ -520,6 +550,8 @@ public final class Terrain {
             return shape;
         }
 
+        shape.bedrock = geology.at(wx, wz, shape.planet);
+
         // Mountain ranges follow lines, like where two plates of the earth meet, instead of being round blobs.
         double mountain = range(wx, wz, shape.planet) * smoothstep(0.015, 0.2, inland);
         shape.mountain = mountain;
@@ -545,6 +577,8 @@ public final class Terrain {
         double hill = (hills.layered(wx / (380 * scale), wz / (380 * scale), 2, 0.35) * 0.75 + 0.42) * hillHeight;
         double bump = bumps.layered(wx / (170 * scale), wz / (170 * scale), 2, 0.4) * 3.2;
         double rise = landRise * smoothstep(0, 0.6, inland);
+        // Hard rock is left standing as higher hills, while soft rock around it wears down.
+        hill *= clamp(0.35 + 0.65 * shape.bedrock.hardness(), 0.7, 1.3);
         double low = 3 + rise + Math.max(0, hill) * rough + bump * (0.5 + 0.5 * rough);
 
         if (plateauAmount > 0) {
@@ -643,9 +677,9 @@ public final class Terrain {
             double[] nearest = new double[2];
             // About as many blocks between two rivers as the setting says, if it rains as much as usual.
             double spacing = Math.pow(riverSpacing / planetCell, 2) * 0.11;
-            planet.river(x / planetCell, z / planetCell, Math.max(5 / 0.7, spacing), nearest);
+            planet.river(x / planetCell, z / planetCell, Math.max(5 / 0.4, spacing), nearest);
             // Four times as much water makes a river twice as wide.
-            shape.riverSize = clamp(0.75 * Math.sqrt(nearest[1]), 0.6, 2.4);
+            shape.riverSize = clamp(0.75 * Math.sqrt(nearest[1]), 0.22, 2.4) * smoothstep(-0.2, 1.1, nearest[1]);
             return nearest[0] * planetCell;
         }
 
@@ -677,7 +711,7 @@ public final class Terrain {
         }
 
         double middle = clamp(shape.riverDistance / width, 0, 1);
-        double bed = SEA_LEVEL - 1 - riverDepth * (1 - middle * middle);
+        double bed = SEA_LEVEL - 1 - riverDepth * clamp(shape.riverSize, 0.3, 1.2) * (1 - middle * middle);
         double carved = lerp(smoothstep(width * 0.9, bank, shape.riverDistance), bed, height);
         ground.river = carved < SEA_LEVEL;
 
@@ -690,6 +724,79 @@ public final class Terrain {
         }
 
         return Math.min(height, carved);
+    }
+
+    /**
+     * Rain dissolves limestone, until the roof of a hollow sinks in. Dry limestone does not do this. The bowls are at most half
+     * as deep as they are wide to each side, so that nobody gets trapped in one.
+     */
+    private double addSinkholes(double x, double z, double height, Shape shape, Weather weather) {
+        if (sinkholeAmount == 0 || shape.bedrock == null || shape.bedrock.limestone() < 0.3 || shape.riverDistance < 90
+                || shape.inland < 0.08 || height < SEA_LEVEL + 9) {
+            return height;
+        }
+
+        double wet = smoothstep(-0.05, 0.12, weather.humidity) * smoothstep(0.3, 0.7, shape.bedrock.limestone());
+        // They come in groups, where the rock has many cracks.
+        double cracked = smoothstep(0.3 - 0.45 * sinkholeAmount, 0.5 - 0.3 * sinkholeAmount, sinkholes.layered(x / 420, z / 420, 2, 0.5));
+
+        if (wet * cracked == 0) {
+            return height;
+        }
+
+        double size = 84;
+        int cellX = Noise.floor(x / size);
+        int cellZ = Noise.floor(z / size);
+        double deepest = 0;
+
+        for (int i = -1; i <= 1; i++) {
+            for (int j = -1; j <= 1; j++) {
+                int hash = sinkholes.hash(cellX + i, cellZ + j);
+                double middleX = (cellX + i + 0.25 + 0.5 * (hash & 0xFF) / 255.0) * size;
+                double middleZ = (cellZ + j + 0.25 + 0.5 * (hash >>> 8 & 0xFF) / 255.0) * size;
+                double chance = (hash >>> 16 & 0xFF) / 255.0;
+                double luck = (hash >>> 24) / 255.0;
+
+                if (chance > 0.75) {
+                    continue;
+                }
+
+                double radius = 9 + 20 * luck * luck;
+                double away = Math.sqrt((x - middleX) * (x - middleX) + (z - middleZ) * (z - middleZ)) / radius;
+                deepest = Math.max(deepest, 0.42 * radius * smoothstep(1, 0.1, away));
+            }
+        }
+
+        // Never below the water in the ground.
+        return Math.max(height - deepest * wet * cracked, Math.min(height, SEA_LEVEL + 3));
+    }
+
+    /**
+     * In dry land with flat layers, one hard layer protects the soft rock below it, so flat tops with steep sides are left. One
+     * side has always crumbled into a slope that can be walked up.
+     *
+     * @return how many blocks the ground is higher because of it
+     */
+    private double mesa(double x, double z, double height, Shape shape, Weather weather) {
+        if (mesaAmount == 0 || shape.inland < 0.08 || shape.riverDistance < 60 || shape.relief > 60
+                || height < SEA_LEVEL + 4 || weather.temperature < 0.5) {
+            return 0;
+        }
+
+        double dry = smoothstep(0.55, 0.62, weather.temperature) * smoothstep(0.08, 0.16, shape.inland)
+                * smoothstep(60, 130, shape.riverDistance) * smoothstep(60, 40, shape.relief);
+        double place = mesas.layered(x / 560, z / 560, 4, 0.4) + 0.12 * mesas.layered(x / 1700 + 9.7, z / 1700, 1, 1);
+        double edge = 0.46 - 0.4 * mesaAmount;
+
+        if (dry == 0 || place < edge - 0.33) {
+            return 0;
+        }
+
+        double ramp = 0.012 + 0.3 * smoothstep(0.12, 0.34, mesas.layered(x / 300 + 31.7, z / 300, 2, 0.5));
+        double tall = 36 + 14 * mesas.layered(x / 900, z / 900 + 17.3, 1, 1);
+        double lower = smoothstep(edge - 0.012 - ramp, edge + 0.012, place);
+        double upper = smoothstep(edge + 0.06 - 0.4 * ramp, edge + 0.078, place);
+        return dry * tall * (0.62 * lower + 0.38 * upper);
     }
 
     /** Sand that the wind has blown together. The side towards the wind is long, and the other one steep. */

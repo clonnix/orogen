@@ -43,6 +43,8 @@ public enum Setting {
     SEA_STACKS(Category.LANDMARKS, 0, 1, 0.05, 0.5),
     ROCK_SPIKES(Category.LANDMARKS, 0, 1, 0.05, 0.35),
     SEA_CAVES(Category.LANDMARKS, 0, 1, 0.05, 0.5),
+    MESAS(Category.LANDMARKS, 0, 1, 0.05, 0.5),
+    SINKHOLES(Category.LANDMARKS, 0, 1, 0.05, 0.5),
     GIANT_CAVERNS(Category.LANDMARKS, 0, 1, 0.05, 0.5),
 
     CLIMATE_SIZE(Category.CLIMATE, 500, 10000, 100, 2400),
@@ -56,6 +58,7 @@ public enum Setting {
     OWN_TREES(Category.NATURE, 0, 1, 1, 1),
     FOREST_DENSITY(Category.NATURE, 0, 2, 0.05, 1),
     TREE_SIZE(Category.NATURE, 0, 1, 0.05, 0.5),
+    UNDERGROWTH(Category.NATURE, 0, 1, 0.05, 0.5),
     FALLEN_WOOD(Category.NATURE, 0, 1, 0.05, 0.5),
     BOULDERS(Category.NATURE, 0, 1, 0.05, 0.5),
     ROCK_COLORS(Category.NATURE, 0, 1, 0.05, 0.6),

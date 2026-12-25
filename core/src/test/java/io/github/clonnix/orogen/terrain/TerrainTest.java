@@ -2,6 +2,7 @@ package io.github.clonnix.orogen.terrain;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayDeque;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -164,6 +165,57 @@ class TerrainTest {
                 double height = terrain.block(start.x(), start.z()).height;
                 assertTrue(height > Terrain.SEA_LEVEL && height <= Terrain.SEA_LEVEL + 40, preset + " starts at " + height);
             }
+        }
+    }
+
+    /** Realistic must not mean unplayable: water is close, there is flat land, and no mountain range shuts anyone in. */
+    @Test
+    void startsAreFriendlyToSurvivalPlayers() {
+        int step = 8;
+        int size = 260;
+
+        for (int seed = 0; seed < 5; seed++) {
+            Terrain terrain = new Terrain(seed, TerrainSettings.DEFAULT);
+            Terrain.Start start = terrain.starts().findFirst().orElseThrow();
+            double[][] height = new double[size][size];
+            double water = 1e9;
+            int land = 0;
+
+            for (int i = 0; i < size; i++) {
+                for (int j = 0; j < size; j++) {
+                    int x = (i - size / 2) * step;
+                    int z = (j - size / 2) * step;
+                    height[i][j] = terrain.block(start.x() + x, start.z() + z).height;
+                    land += height[i][j] >= Terrain.SEA_LEVEL ? 1 : 0;
+                    water = height[i][j] < Terrain.SEA_LEVEL ? Math.min(water, Math.hypot(x, z)) : water;
+                }
+            }
+
+            assertTrue(water < 230, "the closest water is " + water + " blocks away with seed " + seed);
+            boolean[][] seen = new boolean[size][size];
+            ArrayDeque<int[]> next = new ArrayDeque<>();
+            next.add(new int[] {size / 2, size / 2});
+            seen[size / 2][size / 2] = true;
+            int reached = 0;
+
+            while (!next.isEmpty()) {
+                int[] at = next.poll();
+                reached += height[at[0]][at[1]] >= Terrain.SEA_LEVEL ? 1 : 0;
+
+                for (int[] way : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    int i = at[0] + way[0];
+                    int j = at[1] + way[1];
+
+                    if (i >= 0 && j >= 0 && i < size && j < size && !seen[i][j]
+                            && Math.abs(height[i][j] - height[at[0]][at[1]]) <= step) {
+                        seen[i][j] = true;
+                        next.add(new int[] {i, j});
+                    }
+                }
+            }
+
+            int found = reached;
+            assertTrue(reached > land * 0.95, "only " + found + " of " + land + " places can be reached with seed " + seed);
         }
     }
 

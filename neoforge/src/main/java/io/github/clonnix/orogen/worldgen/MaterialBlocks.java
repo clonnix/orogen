@@ -47,6 +47,19 @@ final class MaterialBlocks {
             case MOSS_CARPET -> Blocks.MOSS_CARPET;
             case BROWN_MUSHROOM -> Blocks.BROWN_MUSHROOM;
             case FERN -> Blocks.FERN;
+            case LARGE_FERN -> Blocks.LARGE_FERN;
+            case GRASS -> Blocks.SHORT_GRASS;
+            case TALL_GRASS -> Blocks.TALL_GRASS;
+            case REEDS -> Blocks.SUGAR_CANE;
+            case DEAD_BUSH -> Blocks.DEAD_BUSH;
+            case AZALEA -> Blocks.AZALEA;
+            case POPPY -> Blocks.POPPY;
+            case OXEYE_DAISY -> Blocks.OXEYE_DAISY;
+            case CORNFLOWER -> Blocks.CORNFLOWER;
+            case AZURE_BLUET -> Blocks.AZURE_BLUET;
+            case ALLIUM -> Blocks.ALLIUM;
+            case LILY_OF_THE_VALLEY -> Blocks.LILY_OF_THE_VALLEY;
+            case DANDELION -> Blocks.DANDELION;
         };
     }
 }

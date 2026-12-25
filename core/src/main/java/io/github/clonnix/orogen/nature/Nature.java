@@ -32,6 +32,7 @@ public final class Nature {
     private final double density;
     private final double treeSize;
     private final double fallenWood;
+    private final double undergrowth;
     private final double boulders;
 
     /** Smooth random areas. */
@@ -47,6 +48,7 @@ public final class Nature {
         this.density = settings.get(Setting.FOREST_DENSITY);
         this.treeSize = settings.get(Setting.TREE_SIZE);
         this.fallenWood = settings.get(Setting.FALLEN_WOOD);
+        this.undergrowth = settings.get(Setting.UNDERGROWTH);
         this.boulders = settings.get(Setting.BOULDERS);
     }
 
@@ -83,6 +85,7 @@ public final class Nature {
         }
 
         this.layLogs(chunkX, chunkZ, scenery);
+        this.coverGround(chunkX, chunkZ, scenery);
     }
 
     private Choice choose(int x, int z, SplittableRandom random, Scenery.Soil soil) {
@@ -282,6 +285,97 @@ public final class Nature {
                 }
             }
         }
+    }
+
+    /** Small plants, in drifts like in nature instead of spread out evenly. Minecraft adds its own grass in between. */
+    private void coverGround(int chunkX, int chunkZ, Scenery scenery) {
+        SplittableRandom random = random(chunkX, chunkZ, 4);
+        int tries = (int) Math.round(150 * undergrowth);
+
+        for (int i = 0; i < tries; i++) {
+            int x = chunkX * CHUNK + random.nextInt(CHUNK);
+            int z = chunkZ * CHUNK + random.nextInt(CHUNK);
+            double luck = random.nextDouble();
+
+            if (!scenery.isWild(x, z)) {
+                continue;
+            }
+
+            Scenery.Soil soil = scenery.soil(x, z);
+            int y = scenery.surface(x, z);
+
+            if (soil == Scenery.Soil.NONE || soil == Scenery.Soil.ROCK || !scenery.isFree(x, y, z)) {
+                continue;
+            }
+
+            Material plant = this.smallPlant(x, z, soil, luck, random.nextDouble());
+
+            if (plant == Material.REEDS) {
+                int height = 1 + random.nextInt(3);
+
+                for (int up = 0; up < height && scenery.isFree(x, y + up, z); up++) {
+                    scenery.place(x, y + up, z, plant, 1);
+                }
+            } else if (plant != null) {
+                scenery.place(x, y, z, plant, 1);
+            }
+        }
+    }
+
+    private Material smallPlant(int x, int z, Scenery.Soil soil, double luck, double dice) {
+        Ground ground = terrain.block(x, z);
+        double warm = ground.temperature;
+        double rain = ground.humidity;
+        double above = ground.height - Terrain.SEA_LEVEL;
+        boolean dry = warm > DESERT || warm > WARM && rain < -0.1;
+
+        if (ground.cold > DWARF_LINE || warm < -0.6) {
+            return null;
+        }
+
+        // Reeds and high grass stand along the water, where the ground is always wet.
+        if (above < 2.5 && (ground.riverDistance < 70 || ground.inland < 0.03)) {
+            if (warm > -0.35 && dice < 0.4) {
+                return Material.REEDS;
+            }
+
+            return soil == Scenery.Soil.EARTH && luck < 0.6 ? Material.TALL_GRASS : null;
+        }
+
+        if (dry) {
+            return luck < (soil == Scenery.Soil.SAND ? 0.012 : 0.05) ? Material.DEAD_BUSH
+                    : soil == Scenery.Soil.EARTH && luck < 0.4 ? Material.GRASS : null;
+        }
+
+        if (soil != Scenery.Soil.EARTH) {
+            return null;
+        }
+
+        double open = clearings.at(x, z);
+        double shade = smooth(0.1, -0.05, -open) * smooth(-0.2, 0.2, rain);
+        // Each kind of flower has its own drifts of about 30 blocks.
+        double drift = clearings.at(x * 5.0 + 900, z * 5.0);
+        boolean conifers = ground.cold > 0.35 || warm < -0.2;
+
+        if (shade > 0.5) {
+            if (conifers || rain > 0.3) {
+                return luck < 0.28 ? dice < 0.35 ? Material.LARGE_FERN : Material.FERN
+                        : rain > 0.35 && warm > 0 && luck > 0.985 ? Material.AZALEA : null;
+            }
+
+            return drift > 0.3 && luck < 0.35 ? Material.LILY_OF_THE_VALLEY : luck < 0.1 ? Material.FERN : null;
+        }
+
+        // Meadows. High up, summers are short and everything blooms at once.
+        double blooming = ground.cold > 0.35 ? 0.3 : 0.16;
+
+        if (Math.abs(drift) > 0.14 && luck < blooming) {
+            double kind = groves.at(x * 1.7 - 500, z * 1.7);
+            return drift > 0 ? kind > 0.1 ? Material.POPPY : kind > -0.12 ? Material.OXEYE_DAISY : Material.CORNFLOWER
+                    : kind > 0.1 ? Material.AZURE_BLUET : kind > -0.12 ? Material.DANDELION : Material.ALLIUM;
+        }
+
+        return luck > 0.8 ? Material.TALL_GRASS : luck > 0.45 ? Material.GRASS : null;
     }
 
     private void layLogs(int chunkX, int chunkZ, Scenery scenery) {

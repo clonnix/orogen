@@ -123,5 +123,11 @@
   "orogen.setting.planet": "Planet",
   "orogen.setting.planet.tooltip": "1 for a planet with moving plates and a calculated climate. 0 for endless land from noise, with the Continent Size and Climate Size of the other pages.",
   "orogen.setting.planet_size": "Planet Size",
-  "orogen.setting.planet_size.tooltip": "Blocks around the planet. The poles are a quarter of this away from the equator."
+  "orogen.setting.planet_size.tooltip": "Blocks around the planet. The poles are a quarter of this away from the equator.",
+  "orogen.setting.mesas": "Mesas",
+  "orogen.setting.mesas.tooltip": "Flat-topped mountains with steep sides in deserts. One side can always be walked up.",
+  "orogen.setting.sinkholes": "Sinkholes",
+  "orogen.setting.sinkholes.tooltip": "Bowls in wet limestone land, where rain has dissolved the rock below.",
+  "orogen.setting.undergrowth": "Undergrowth",
+  "orogen.setting.undergrowth.tooltip": "Ferns, flower meadows, reeds at rivers and dry bushes, each where it would really grow."
 }

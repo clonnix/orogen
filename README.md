@@ -23,7 +23,7 @@ On a server, set `level-type=orogen\:orogen` before the world is made. It uses t
 | Rivers | Follow from rain and height. They join, never run in a circle, and always reach the sea. |
 | Size | 64000 blocks around, and 32000 from pole to pole. Then it repeats. Change it with Planet Size. |
 
-You start in a mild climate, close to a coast and to mountains. [docs/SCIENCE.md](docs/SCIENCE.md) has the sources, the
+You start in a mild climate, with water, wood and flat land close by. Mountains always have ways through. [docs/SCIENCE.md](docs/SCIENCE.md) has the sources, the
 simplifications, and what is still missing. To get endless land from noise like before, set Planet to 0.
 
 ## Nature
@@ -34,6 +34,8 @@ simplifications, and what is still missing. To get endless land from noise like 
 | Tree line | Going up, trees get smaller, then only dwarf trees are left, then none. The line is lower on slopes that face north. |
 | Old wood | Dead trees, and fallen logs with moss and mushrooms. |
 | Rock | Steep ground is bare, in bent and broken layers of granite, limestone, slate, volcanic rock or red desert rock, depending on the region. |
+| Landscape | Hard granite stands as high ridges, and soft slate wears down. Wet limestone has sinkholes, and deserts have mesas with one side to walk up. |
+| Undergrowth | Ferns in the shade, flower meadows in the open, reeds along the water. |
 | Scree | Loose stones lie below cliffs: gravel close to the cliff, and large boulders where they stopped rolling. |
 | Climate | Mountains catch the rain, so the land behind them is drier. |
 | Water and sand | Rivers near mountains have gravel islands, and deserts have dunes. |

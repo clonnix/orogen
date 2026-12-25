@@ -30,6 +30,8 @@ public final class Drainage {
     private static final int BLOCKS_WIDE = WIDTH / BLOCK;
     private static final int BLOCKS_HIGH = HEIGHT / BLOCK;
 
+    /** Where mountains begin, see {@link Planet.Place#mountains}. */
+    private static final double HIGHEST_RIVER = 0.2;
     /** In cells. */
     private static final int SMALLEST_SEA = 60;
 
@@ -37,6 +39,9 @@ public final class Drainage {
     final int[] down = new int[CELLS];
     /** All water that comes through, in cells of usual runoff. */
     final double[] flow = new double[CELLS];
+
+    /** Like {@link #flow}, but only where a river can be seen. */
+    private final double[] shown = new double[CELLS];
 
     /** All rivers in straight pieces: from x, from z, to x, to z, flow at the start and at the end. */
     private float[] pieces = new float[6 * 4096];
@@ -68,7 +73,7 @@ public final class Drainage {
             double part = column / (double) WIDTH;
             double hills = (1 - part) * noise.layered(column / 9.0, row / 9.0, 4, 0.6)
                     + part * noise.layered((column - WIDTH) / 9.0, row / 9.0, 4, 0.6);
-            ground[cell] = Math.min(1.5, height[cell]) + 4 * mountains[cell] + 0.9 * hills + 0.05 * Math.max(0, toCoast[cell]);
+            ground[cell] = Math.min(1.5, height[cell]) + 12 * mountains[cell] + 0.9 * hills + 0.05 * Math.max(0, toCoast[cell]);
         }
 
         List<Integer> order = flood(land, ground);
@@ -98,7 +103,44 @@ public final class Drainage {
             }
         }
 
+        grow(order, land, mountains);
         draw(noise);
+    }
+
+    /**
+     * How large every river looks. On mountains, water lies too high for a river at the height of the sea, so rivers begin at
+     * their feet. They also begin small, and get to their full size after a while.
+     */
+    private void grow(List<Integer> order, boolean[] land, double[] mountains) {
+        double[] arriving = new double[CELLS];
+
+        for (int i = order.size() - 1; i >= 0; i--) {
+            int cell = order.get(i);
+
+            if (!land[cell] || down[cell] < 0 || flow[cell] < SMALLEST) {
+                continue;
+            }
+
+            boolean begins = arriving[cell] == 0;
+
+            if (begins && mountains[cell] > HIGHEST_RIVER) {
+                continue;
+            }
+
+            shown[cell] = Math.min(flow[cell], begins ? SMALLEST : 1.4 * arriving[cell] + 2);
+            arriving[down[cell]] += shown[cell];
+        }
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            if (land[cell] && down[cell] >= 0 && !land[down[cell]] && shown[cell] > 0) {
+                double water = shown[cell];
+
+                for (int at = down[cell]; at >= 0; at = down[at]) {
+                    water = Math.max(water, shown[at]);
+                    shown[at] = water;
+                }
+            }
+        }
     }
 
     /** Tiny seas inside of a continent overflow, so rivers must not end there. */
@@ -219,13 +261,13 @@ public final class Drainage {
         boolean[] hasSource = new boolean[CELLS];
 
         for (int cell = 0; cell < CELLS; cell++) {
-            if (down[cell] >= 0 && flow[cell] >= SMALLEST) {
+            if (down[cell] >= 0 && shown[cell] >= SMALLEST) {
                 hasSource[down[cell]] = true;
             }
         }
 
         for (int cell = 0; cell < CELLS; cell++) {
-            if (down[cell] < 0 || flow[cell] < SMALLEST) {
+            if (down[cell] < 0 || shown[cell] < SMALLEST) {
                 continue;
             }
 
@@ -235,11 +277,11 @@ public final class Drainage {
 
             if (!hasSource[cell]) {
                 // A river starts here.
-                add(from[0], from[1], (from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, flow[cell], flow[cell]);
+                add(from[0], from[1], (from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, shown[cell], shown[cell]);
             }
 
             if (down[middle] < 0) {
-                add((from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, bend[0], bend[1], flow[cell], flow[cell]);
+                add((from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, bend[0], bend[1], shown[cell], shown[cell]);
                 continue;
             }
 
@@ -256,7 +298,7 @@ public final class Drainage {
                 double x = a * from[0] + b * bend[0] + c * to[0];
                 double z = a * from[1] + b * bend[1] + c * to[1];
                 double before = (i - 1.0) / PIECES;
-                add(lastX, lastZ, x, z, Noise.lerp(before, flow[cell], flow[middle]), Noise.lerp(part, flow[cell], flow[middle]));
+                add(lastX, lastZ, x, z, Noise.lerp(before, shown[cell], shown[middle]), Noise.lerp(part, shown[cell], shown[middle]));
                 lastX = x;
                 lastZ = z;
             }
@@ -360,7 +402,7 @@ public final class Drainage {
             double part = length == 0 ? 0 : Noise.clamp(((x - startX) * dx + (z - startZ) * dz) / length, 0, 1);
             double water = Noise.lerp(part, pieces[i + 4], pieces[i + 5]) / spacing;
 
-            if (water < 0.7) {
+            if (water < 0.4) {
                 continue;
             }
 
@@ -369,8 +411,8 @@ public final class Drainage {
             double distance = Math.sqrt(awayX * awayX + awayZ * awayZ);
 
             // Smaller streams fade out instead of ending at once.
-            if (water < 1) {
-                distance += (1 - water) / 0.3 * FARTHEST;
+            if (water < 0.6) {
+                distance += (0.6 - water) / 0.2 * FARTHEST;
             }
 
             if (distance < best) {
