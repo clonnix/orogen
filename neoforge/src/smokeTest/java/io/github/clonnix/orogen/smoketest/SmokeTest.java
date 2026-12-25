@@ -1,6 +1,7 @@
 package io.github.clonnix.orogen.smoketest;
 
 import com.mojang.logging.LogUtils;
+import io.github.clonnix.orogen.terrain.Ground;
 import io.github.clonnix.orogen.terrain.Preset;
 import io.github.clonnix.orogen.terrain.Terrain;
 import io.github.clonnix.orogen.terrain.TerrainSettings;
@@ -59,6 +60,9 @@ public final class SmokeTest {
     private volatile BlockPos stream;
     /** The middle of the densest forest, or null. */
     private volatile BlockPos forest;
+    /** Above the bank of the closest great river, or null, and the way along it. */
+    private volatile BlockPos river;
+    private volatile int riverSide;
     private int step;
     private int wait;
 
@@ -209,6 +213,15 @@ public final class SmokeTest {
             }
             case 11 -> {
                 this.save("7-forest");
+
+                if (river != null) {
+                    this.command("tp @a %d %d %d %d 24".formatted(river.getX(), river.getY(), river.getZ(), riverSide));
+                }
+
+                this.next(600);
+            }
+            case 12 -> {
+                this.save("8-great-river");
                 LOGGER.info("SMOKE TEST PASSED");
                 Runtime.getRuntime().halt(0);
             }
@@ -295,6 +308,8 @@ public final class SmokeTest {
         }
 
         stream = highest;
+        this.findRiver(terrain, spawn);
+        LOGGER.info("SMOKE TEST: starts in {}", level.getBiome(spawn).getRegisteredName());
         LOGGER.info("SMOKE TEST: spawn {}, {} of {} columns as planned, {} with trees, {} with water above the sea, streams {}",
                 spawn.toShortString(), right, columns, trees, highWater, streams);
 
@@ -316,6 +331,41 @@ public final class SmokeTest {
         if (trees == 0) {
             throw new IllegalStateException("There are no trees at all");
         }
+    }
+
+    private void findRiver(Terrain terrain, BlockPos spawn) {
+        for (int far = 40; far < 2400 && river == null; far += 24) {
+            for (int i = 0; i < 48 && river == null; i++) {
+                int x = spawn.getX() + (int) (Math.cos(i * Math.PI / 24) * far);
+                int z = spawn.getZ() + (int) (Math.sin(i * Math.PI / 24) * far);
+                Ground ground = terrain.block(x, z);
+
+                if (ground.riverSize < 1.8 || Math.abs(ground.riverEdge) > 14) {
+                    continue;
+                }
+
+                // Looks where the most water is.
+                int most = 0;
+
+                for (int turn = 0; turn < 360; turn += 15) {
+                    int water = 0;
+
+                    for (int away = 20; away < 160; away += 10) {
+                        water += terrain.block(x - (int) (Math.sin(Math.toRadians(turn)) * away),
+                                z + (int) (Math.cos(Math.toRadians(turn)) * away)).river ? 1 : 0;
+                    }
+
+                    if (water > most) {
+                        most = water;
+                        riverSide = turn;
+                    }
+                }
+
+                river = new BlockPos(x, (int) Math.max(ground.height, Terrain.SEA_LEVEL) + 34, z);
+            }
+        }
+
+        LOGGER.info("SMOKE TEST: great river at {}", river);
     }
 
     /** Vanilla biomes have only the trees of Orogen, and biomes of other mods keep theirs. */

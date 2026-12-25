@@ -86,6 +86,7 @@ public final class Nature {
 
         this.layLogs(chunkX, chunkZ, scenery);
         this.coverGround(chunkX, chunkZ, scenery);
+        this.layBridge(chunkX, chunkZ, scenery);
     }
 
     private Choice choose(int x, int z, SplittableRandom random, Scenery.Soil soil) {
@@ -107,7 +108,7 @@ public final class Nature {
 
         // Palms where warm beaches begin to be land.
         if (soil == Scenery.Soil.SAND) {
-            boolean oasis = warm > WARM + 0.05 && above < 7 && (ground.inland < 0.05 || ground.riverDistance < 45);
+            boolean oasis = warm > WARM + 0.05 && above < 7 && (ground.inland < 0.05 || ground.riverEdge < 30);
             return oasis ? new Choice(TreeKind.PALM, 0.05) : Choice.NOTHING;
         }
 
@@ -134,7 +135,7 @@ public final class Nature {
         // Even a rain forest has more open places than trunks standing side by side.
         forest *= 0.72;
 
-        boolean wet = ground.riverDistance < 34 && above < 9;
+        boolean wet = ground.riverEdge < 20 && above < 9;
 
         if (wet && warm > -0.3 && warm < WARM + 0.1 && cold < 0.35) {
             return new Choice(dice < 0.55 ? TreeKind.WILLOW : dice < 0.8 ? TreeKind.BIRCH : TreeKind.BUSH, 0.1 + 0.12 * forest);
@@ -303,6 +304,21 @@ public final class Nature {
 
             Scenery.Soil soil = scenery.soil(x, z);
             int y = scenery.surface(x, z);
+            Ground ground = terrain.block(x, z);
+
+            if (ground.river && y < Terrain.SEA_LEVEL && y > Terrain.SEA_LEVEL - 7 && ground.temperature > -0.3) {
+                // Lily pads need calm water: ponds, creeks, and the edge of a river.
+                double calm = ground.riverEdge > 0 ? 0.5 : ground.riverSize < 0.4 ? 0.16 : ground.riverEdge > -6 ? 0.22 : 0;
+
+                if (luck < calm * smooth(-0.1, 0.25, clearings.at(x * 6.0, z * 6.0) + 0.15)
+                        && scenery.isFree(x, Terrain.SEA_LEVEL, z)) {
+                    scenery.place(x, Terrain.SEA_LEVEL, z, Material.LILY_PAD, 1);
+                }
+
+                continue;
+            }
+
+            this.soften(x, y, z, soil, ground, random.nextDouble(), scenery);
 
             if (soil == Scenery.Soil.NONE || soil == Scenery.Soil.ROCK || !scenery.isFree(x, y, z)) {
                 continue;
@@ -322,6 +338,78 @@ public final class Nature {
         }
     }
 
+    /** Banks are not lawns: moss and mud where it is wet and shady, and gravel where the water comes from mountains. */
+    private void soften(int x, int y, int z, Scenery.Soil soil, Ground ground, double dice, Scenery scenery) {
+        if (soil != Scenery.Soil.EARTH || ground.riverEdge > 9 || ground.height > Terrain.SEA_LEVEL + 3 || ground.cold > 0.3
+                || dice > 0.5) {
+            return;
+        }
+
+        double patch = clearings.at(x * 7.0 - 300, z * 7.0);
+        Material bank = ground.mountain > 0.05 && patch < -0.1 ? Material.GRAVEL : ground.humidity < -0.1 ? Material.COARSE_DIRT
+                : patch > 0.12 ? Material.MOSS : patch < -0.2 ? Material.MUD : null;
+
+        if (bank != null) {
+            scenery.place(x, y - 1, z, bank, 1);
+        }
+    }
+
+    /** Now and then an old tree has fallen across a creek, which is a good way to the other side. */
+    private void layBridge(int chunkX, int chunkZ, Scenery scenery) {
+        SplittableRandom random = random(chunkX, chunkZ, 5);
+
+        if (random.nextDouble() > 0.5 * fallenWood) {
+            return;
+        }
+
+        int x = chunkX * CHUNK + random.nextInt(CHUNK);
+        int z = chunkZ * CHUNK + random.nextInt(CHUNK);
+        Ground ground = terrain.block(x, z);
+
+        if (!ground.river || ground.riverSize > 0.5 || ground.riverEdge > 0 || ground.humidity < -0.1 || !scenery.isWild(x, z)) {
+            return;
+        }
+
+        int axis = random.nextInt(2) * 2;
+        int from = 0;
+        int to = 0;
+
+        while (from > -8 && terrain.block(x + (axis == 0 ? from : 0), z + (axis == 2 ? from : 0)).height < Terrain.SEA_LEVEL) {
+            from--;
+        }
+
+        while (to < 8 && terrain.block(x + (axis == 0 ? to : 0), z + (axis == 2 ? to : 0)).height < Terrain.SEA_LEVEL) {
+            to++;
+        }
+
+        int startX = x + (axis == 0 ? from : 0);
+        int startZ = z + (axis == 2 ? from : 0);
+        int endX = x + (axis == 0 ? to : 0);
+        int endZ = z + (axis == 2 ? to : 0);
+        int y = Math.max(scenery.surface(startX, startZ), scenery.surface(endX, endZ));
+
+        // Both ends have to lie on a bank, and at about the same height.
+        if (from == -8 || to == 8 || y > Terrain.SEA_LEVEL + 3
+                || Math.abs(scenery.surface(startX, startZ) - scenery.surface(endX, endZ)) > 1) {
+            return;
+        }
+
+        Material wood = ground.temperature < -0.2 ? Material.SPRUCE_LOG : ground.temperature > WARM ? Material.JUNGLE_LOG : Material.OAK_LOG;
+
+        for (int i = from - 1; i <= to + 1; i++) {
+            int logX = x + (axis == 0 ? i : 0);
+            int logZ = z + (axis == 2 ? i : 0);
+
+            if (scenery.isFree(logX, y, logZ)) {
+                scenery.place(logX, y, logZ, wood, axis);
+
+                if (random.nextDouble() < 0.35 && scenery.isFree(logX, y + 1, logZ)) {
+                    scenery.place(logX, y + 1, logZ, Material.MOSS_CARPET, 1);
+                }
+            }
+        }
+    }
+
     private Material smallPlant(int x, int z, Scenery.Soil soil, double luck, double dice) {
         Ground ground = terrain.block(x, z);
         double warm = ground.temperature;
@@ -334,7 +422,7 @@ public final class Nature {
         }
 
         // Reeds and high grass stand along the water, where the ground is always wet.
-        if (above < 2.5 && (ground.riverDistance < 70 || ground.inland < 0.03)) {
+        if (above < 2.5 && (ground.riverEdge < 40 || ground.inland < 0.03)) {
             if (warm > -0.35 && dice < 0.4) {
                 return Material.REEDS;
             }
@@ -444,7 +532,7 @@ public final class Nature {
                 size *= 1.1 - 0.6 * scree;
             } else if (ground.temperature < -0.25 || ground.cold > 0.35) {
                 chance = 0.03;
-            } else if (ground.riverDistance < 40 && ground.mountain > 0.05) {
+            } else if (ground.riverEdge < 26 && ground.mountain > 0.05) {
                 chance = 0.07;
             }
 

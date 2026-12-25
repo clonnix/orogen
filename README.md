@@ -20,10 +20,10 @@ On a server, set `level-type=orogen\:orogen` before the world is made. It uses t
 |---|---|
 | Continents and mountains | 13 plates move for 240 million years. Ranges stand where they collided, and islands where ocean floor sinks. |
 | Climate | North is cold until the pole, and south is warm until the equator. If you start on the southern half, it is the other way around. Wind, currents and mountains decide where it rains. |
-| Rivers | Follow from rain and height. They join, never run in a circle, and always reach the sea. |
+| Rivers | Follow from rain and height. They join, never run in a circle, and always reach the sea. The greatest are well over 100 blocks wide, with wooded islands, ponds in their valleys, and creeks from both sides. |
 | Size | 64000 blocks around, and 32000 from pole to pole. Then it repeats. Change it with Planet Size. |
 
-You start in a mild climate, with water, wood and flat land close by. Mountains always have ways through. [docs/SCIENCE.md](docs/SCIENCE.md) has the sources, the
+You start in a mild climate, close to a great river if there is one, with water, wood and flat land close by. Mountains always have ways through. [docs/SCIENCE.md](docs/SCIENCE.md) has the sources, the
 simplifications, and what is still missing. To get endless land from noise like before, set Planet to 0.
 
 ## Nature
@@ -35,7 +35,7 @@ simplifications, and what is still missing. To get endless land from noise like 
 | Old wood | Dead trees, and fallen logs with moss and mushrooms. |
 | Rock | Steep ground is bare, in bent and broken layers of granite, limestone, slate, volcanic rock or red desert rock, depending on the region. |
 | Landscape | Hard granite stands as high ridges, and soft slate wears down. Wet limestone has sinkholes, and deserts have mesas with one side to walk up. |
-| Undergrowth | Ferns in the shade, flower meadows in the open, reeds along the water. |
+| Undergrowth | Ferns in the shade, flower meadows in the open, and reeds, willows, moss and lily pads at the water. Some trees have fallen across a creek. |
 | Scree | Loose stones lie below cliffs: gravel close to the cliff, and large boulders where they stopped rolling. |
 | Climate | Mountains catch the rain, so the land behind them is drier. |
 | Water and sand | Rivers near mountains have gravel islands, and deserts have dunes. |

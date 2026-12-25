@@ -674,12 +674,18 @@ public final class Terrain {
         z += bendZ;
 
         if (hasPlanet) {
+            // Small bends, which make creeks wind and give wide rivers an uneven bank.
+            double small = 105;
+            double windX = riverBends.layered(x / small + 17.3, z / small, 2, 0.45) * 24;
+            double windZ = riverBends.layered(x / small, z / small + 61.9, 2, 0.45) * 24;
+            x += windX;
+            z += windZ;
             double[] nearest = new double[2];
             // About as many blocks between two rivers as the setting says, if it rains as much as usual.
             double spacing = Math.pow(riverSpacing / planetCell, 2) * 0.11;
-            planet.river(x / planetCell, z / planetCell, Math.max(5 / 0.4, spacing), nearest);
-            // Four times as much water makes a river twice as wide.
-            shape.riverSize = clamp(0.75 * Math.sqrt(nearest[1]), 0.22, 2.4) * smoothstep(-0.2, 1.1, nearest[1]);
+            planet.river(x / planetCell, z / planetCell, Math.max(5 / 0.4, spacing), riverWidth / planetCell,
+                    nearest);
+            shape.riverSize = nearest[1];
             return nearest[0] * planetCell;
         }
 
@@ -706,12 +712,15 @@ public final class Terrain {
         double width = riverWidth * shape.riverSize * (0.8 + 0.35 * riverWidths.layered(x / 500, z / 500, 2, 0.5) + 0.7 * smoothstep(0.3, 0, shape.inland));
         double bank = width + 7;
 
+        ground.riverEdge = shape.riverDistance - width;
+        ground.riverSize = shape.riverSize;
+
         if (shape.riverDistance >= bank) {
-            return height;
+            return addPonds(x, z, height, shape, ground);
         }
 
         double middle = clamp(shape.riverDistance / width, 0, 1);
-        double bed = SEA_LEVEL - 1 - riverDepth * clamp(shape.riverSize, 0.3, 1.2) * (1 - middle * middle);
+        double bed = SEA_LEVEL - 1 - riverDepth * clamp(shape.riverSize, 0.36, 1.7) * (1 - middle * middle);
         double carved = lerp(smoothstep(width * 0.9, bank, shape.riverDistance), bed, height);
         ground.river = carved < SEA_LEVEL;
 
@@ -723,7 +732,29 @@ public final class Terrain {
             ground.river = carved < SEA_LEVEL;
         }
 
+        // Great rivers split around islands that are old enough for trees.
+        double island = riverWidths.layered(x / 210 + 13.7, z / 210, 3, 0.45) - 0.3;
+
+        if (island > 0 && shape.riverSize > 1.5 && middle < 0.8) {
+            double raised = SEA_LEVEL - 4 + island * 60 * smoothstep(1.5, 2, shape.riverSize) * smoothstep(0.8, 0.55, middle);
+            carved = Math.max(carved, Math.min(SEA_LEVEL + 2.4 + 6 * Math.min(0.3, island), raised));
+            ground.river = carved < SEA_LEVEL;
+        }
+
         return Math.min(height, carved);
+    }
+
+    /** Old bends that the river has left behind fill up with still water. */
+    private double addPonds(double x, double z, double height, Shape shape, Ground ground) {
+        if (shape.riverSize < 0.9 || ground.riverEdge > 240 || shape.inland < 0.08 || height > SEA_LEVEL + 9 || lakeAmount == 0) {
+            return height;
+        }
+
+        double wet = smoothstep(0.24, 0.36, lakes.layered(x / 95 + 5.3, z / 95, 2, 0.45)) * smoothstep(14, 26, ground.riverEdge)
+                * smoothstep(240, 170, ground.riverEdge) * smoothstep(SEA_LEVEL + 9, SEA_LEVEL + 5, height);
+        double result = lerp(wet, height, Math.min(height, SEA_LEVEL - 2.8));
+        ground.river = result < SEA_LEVEL;
+        return result;
     }
 
     /**

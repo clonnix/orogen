@@ -288,7 +288,7 @@ public final class Planet {
         }
     }
 
-    /** Green land with a mild climate, not far from a coast and from mountains. */
+    /** Green land with a mild climate, at one of the great rivers, and with mountains in sight. */
     private int findStart() {
         int best = 0;
         double most = -1e9;
@@ -310,8 +310,19 @@ public final class Planet {
                         + (i % 2 == 0 ? way : -way) * (1 - i / 2 % 2)) * MAPS + MOUNTAINS]);
             }
 
-            double score = -Math.abs(place.temperature - 12) / 5 - Math.abs(clamp(place.wetness(), 0, 3) - 1.7) * 1.5
-                    - Math.abs(place.coast - 7) / 8 + Math.min(0.6, near) * 2.5 - place.mountains * 3
+            double river = 0;
+
+            for (int j = -5; j <= 5; j++) {
+                for (int i = -5; i <= 5; i++) {
+                    // Next to it, not in it.
+                    if (i * i + j * j > 3) {
+                        river = Math.max(river, rivers.shownAt(cell(column + i, row + j)));
+                    }
+                }
+            }
+
+            double score = 3.2 * Math.min(1, Math.sqrt(river / 500)) - Math.abs(place.temperature - 12) / 5 - Math.abs(clamp(place.wetness(), 0, 3) - 1.7) * 1.5
+                    - Math.abs(place.coast - 9) / 14 + Math.min(0.6, near) * 2.5 - place.mountains * 3
                     - Math.abs(place.seasons - 18) / 25;
 
             if (score > most) {
@@ -381,10 +392,10 @@ public final class Planet {
     }
 
     /**
-     * The nearest river. Fills in the distance to its middle in cells at 0, up to {@link Drainage#FARTHEST}, and how large it is
-     * at 1, where 1 is a river that has collected the water of a usual area.
+     * The nearest river. Fills in the distance to its middle in cells at 0, and how large it is at 1, where 1 is a river that has
+     * collected the water of a usual area.
      */
-    public void river(double x, double z, double spacing, double[] result) {
+    public void river(double x, double z, double spacing, double usual, double[] result) {
         double column = x + startColumn;
         double row = z + startRow;
         double around = row - Math.floor(row / (2 * HEIGHT)) * 2 * HEIGHT;
@@ -395,7 +406,7 @@ public final class Planet {
         }
 
         column -= Math.floor(column / WIDTH) * WIDTH;
-        rivers.nearest(column, around, spacing, result);
+        rivers.nearest(column, around, spacing, usual, result);
     }
 
     /** Degrees north of the equator. */

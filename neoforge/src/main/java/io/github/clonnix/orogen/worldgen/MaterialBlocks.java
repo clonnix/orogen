@@ -60,6 +60,9 @@ final class MaterialBlocks {
             case ALLIUM -> Blocks.ALLIUM;
             case LILY_OF_THE_VALLEY -> Blocks.LILY_OF_THE_VALLEY;
             case DANDELION -> Blocks.DANDELION;
+            case LILY_PAD -> Blocks.LILY_PAD;
+            case MUD -> Blocks.MUD;
+            case CLAY -> Blocks.CLAY;
         };
     }
 }

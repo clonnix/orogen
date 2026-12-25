@@ -88,6 +88,10 @@ little rain gets into the middle of cold continents.
 | How much could evaporate: 300 + 45 x temperature mm | Estimate | - |
 | Width grows with the square root of the water | Measured as a power law, exponent from memory | S13 |
 
+Creeks are smaller than the planet's map. They branch off the rivers by chance, at the sharp angle at which water joins, and stop
+before they reach other water. Real ones follow the rain, so this is an **estimate**. Ponds in river valleys are old bends in
+nature, and noise here.
+
 All large rivers are at the height of the sea, because water in Minecraft cannot lie on a slope. So they begin at the foot of
 mountains, not on them. Rivers on slopes are left to
 Streams Reflowing. There are no basins without an outlet, no lakes that a river runs through, no seasons in the flow and no
@@ -129,7 +133,7 @@ Asked for, and not part of the generator. Nothing here is hidden behind a placeh
 - Soil with depth, acidity and nutrients.
 - Own biomes. Minecraft's are used, picked by climate.
 - Competition, age and fire in forests.
-- Lakes on rivers, basins without an outlet, waterfalls, oxbow lakes.
+- Lakes on rivers, basins without an outlet, waterfalls, and bends that really get cut off.
 
 The next stage should be soil, which can now follow from rock, climate and slope.
 

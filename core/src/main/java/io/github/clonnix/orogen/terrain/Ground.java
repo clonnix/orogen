@@ -11,6 +11,10 @@ public final class Ground {
     public double mountain;
     /** Blocks to the middle of the nearest river. */
     public double riverDistance;
+    /** Blocks to the nearest bank. Below 0 in the river itself. */
+    public double riverEdge = 1e9;
+    /** How wide that river is, compared to a usual one. Creeks are below 0.4. */
+    public double riverSize;
     public boolean river;
     /** How cold it is because of the height: 0 in valleys, and 1 where snow stays all year. */
     public double cold;
