@@ -1,7 +1,7 @@
 package io.github.clonnix.orogen.terrain;
 
 /** Smooth random noise between about -1 and 1, which only depends on the position and the seed. */
-final class Noise {
+public final class Noise {
     private static final int DIRECTIONS = 256;
     private static final double[] GRADIENT_X = new double[DIRECTIONS];
     private static final double[] GRADIENT_Z = new double[DIRECTIONS];
@@ -22,36 +22,36 @@ final class Noise {
      * This kind of noise is always 0 at the place 0, 0. Without moving it a bit for each seed, every world would have a river
      * and a mountain range at its spawn.
      */
-    Noise(long worldSeed, int salt) {
+    public Noise(long worldSeed, int salt) {
         this(worldSeed, salt, true);
     }
 
-    Noise(long worldSeed, int salt, boolean shifted) {
+    public Noise(long worldSeed, int salt, boolean shifted) {
         long mixed = mix(worldSeed + salt * 0x9E3779B97F4A7C15L);
         this.seed = (int) (mixed ^ mixed >>> 32);
         this.shiftX = shifted ? (mixed >>> 44) / 1048576.0 : 0;
         this.shiftZ = shifted ? (mixed >>> 20 & 0xFFFFF) / 1048576.0 : 0;
     }
 
-    static long mix(long value) {
+    public static long mix(long value) {
         value = (value ^ value >>> 30) * 0xBF58476D1CE4E5B9L;
         value = (value ^ value >>> 27) * 0x94D049BB133111EBL;
         return value ^ value >>> 31;
     }
 
-    static int hash(int seed, int x, int z) {
+    public static int hash(int seed, int x, int z) {
         int hash = seed ^ x * 0x27D4EB2D ^ z * 0x165667B1;
         hash = (hash ^ hash >>> 15) * 0x85EBCA6B;
         hash = (hash ^ hash >>> 13) * 0xC2B2AE35;
         return hash ^ hash >>> 16;
     }
 
-    int hash(int x, int z) {
+    public int hash(int x, int z) {
         return hash(seed, x, z);
     }
 
     /** Several layers of noise, each half as wide and {@code gain} times as strong as the one before. */
-    double layered(double x, double z, int octaves, double gain) {
+    public double layered(double x, double z, int octaves, double gain) {
         double sum = 0;
         double strength = 1;
         double total = 0;
@@ -91,7 +91,7 @@ final class Noise {
     }
 
     /** The same kind of noise with a height as well, for rocks that hang over. */
-    double solid(double x, double y, double z) {
+    public double solid(double x, double y, double z) {
         int cellX = floor(x);
         int cellY = floor(y);
         int cellZ = floor(z);
@@ -121,21 +121,21 @@ final class Noise {
         return (GRADIENT_X[hash & 0xFF] * dx + GRADIENT_Z[hash & 0xFF] * dz) * flat + up * dy;
     }
 
-    static int floor(double value) {
+    public static int floor(double value) {
         int whole = (int) value;
         return value < whole ? whole - 1 : whole;
     }
 
-    static double lerp(double amount, double from, double to) {
+    public static double lerp(double amount, double from, double to) {
         return from + amount * (to - from);
     }
 
-    static double clamp(double value, double min, double max) {
+    public static double clamp(double value, double min, double max) {
         return value < min ? min : Math.min(value, max);
     }
 
     /** Goes smoothly from 0 at {@code from} to 1 at {@code to}. */
-    static double smoothstep(double from, double to, double value) {
+    public static double smoothstep(double from, double to, double value) {
         double amount = clamp((value - from) / (to - from), 0, 1);
         return amount * amount * (3 - 2 * amount);
     }

@@ -200,8 +200,8 @@ public final class SmokeTest {
                 this.save("6-highest-water");
 
                 if (forest != null) {
-                    // On the ground at the edge of the forest, like a player would see it.
-                    this.command("tp @a %d %d %d 45 12".formatted(forest.getX() + 20, forest.getY() + 12, forest.getZ() - 20));
+                    // From the edge of the forest, just above the trees.
+                    this.command("tp @a %d %d %d 45 30".formatted(forest.getX() + 26, forest.getY() + 24, forest.getZ() - 26));
                 }
 
                 this.next(400);
@@ -263,7 +263,9 @@ public final class SmokeTest {
                 if (trees - before > mostTrees) {
                     mostTrees = trees - before;
                     BlockPos middle = chunk.getPos().getMiddleBlockPosition(0);
-                    forest = middle.atY((int) terrain.block(middle.getX(), middle.getZ()).height);
+                    // Where the camera will be, which can be higher up a slope than the forest.
+                    forest = middle.atY((int) Math.max(terrain.block(middle.getX(), middle.getZ()).height,
+                            terrain.block(middle.getX() + 26, middle.getZ() - 26).height));
                 }
             }
         }

@@ -5,6 +5,8 @@ import java.util.Locale;
 /** One slider on the settings screen. */
 public enum Setting {
     WORLD_HEIGHT(Category.WORLD, 0, 3, 1, 1),
+    PLANET(Category.WORLD, 0, 1, 1, 1),
+    PLANET_SIZE(Category.WORLD, 16000, 256000, 4000, 64000),
 
     CONTINENT_SIZE(Category.CONTINENTS, 500, 10000, 100, 3200),
     LAND_AMOUNT(Category.CONTINENTS, 0.1, 1, 0.01, 0.62),

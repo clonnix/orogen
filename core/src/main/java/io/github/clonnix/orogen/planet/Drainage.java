@@ -1,0 +1,318 @@
+package io.github.clonnix.orogen.planet;
+
+import io.github.clonnix.orogen.terrain.Noise;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.PriorityQueue;
+
+/**
+ * The large rivers of a planet. Rain that does not evaporate flows down to the sea, and where enough of it comes together, there
+ * is a river. So rivers join on their way but never split or run in circles, and all of them reach the sea.
+ */
+public final class Drainage {
+    /** Farther away than this, in cells, all distances to a river are the same. */
+    public static final double FARTHEST = 5;
+
+    private static final int WIDTH = Planet.WIDTH;
+    private static final int HEIGHT = Planet.HEIGHT;
+    private static final int CELLS = WIDTH * HEIGHT;
+    /** Straight pieces per bend. */
+    private static final int PIECES = 4;
+    /** Millimeters per year that run off in an average cell. */
+    private static final double USUAL_RUNOFF = 280;
+    /** Smaller rivers than this are never needed, whatever the settings are. In cells of usual runoff. */
+    private static final double SMALLEST = 5;
+
+    /** The cell that water flows to, or -1 in the open sea. */
+    final int[] down = new int[CELLS];
+    /** All water that comes through, in cells of usual runoff. */
+    final double[] flow = new double[CELLS];
+
+    /** Pieces of rivers close to each cell: from x, from z, to x, to z, flow. */
+    private final float[][] pieces = new float[CELLS][];
+
+    private record Wet(double height, int cell) implements Comparable<Wet> {
+        @Override
+        public int compareTo(Wet other) {
+            int result = Double.compare(height, other.height);
+            // Without this, equal heights could come in another order on another computer.
+            return result != 0 ? result : Integer.compare(cell, other.cell);
+        }
+    }
+
+    Drainage(boolean[] land, double[] height, double[] toCoast, double[] mountains, Climate climate, Noise noise) {
+        double[] ground = new double[CELLS];
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            int column = cell % WIDTH;
+            int row = cell / WIDTH;
+            // The sides of the map have to fit together, so the noise is mixed with itself there.
+            double part = column / (double) WIDTH;
+            double hills = (1 - part) * noise.layered(column / 9.0, row / 9.0, 4, 0.6)
+                    + part * noise.layered((column - WIDTH) / 9.0, row / 9.0, 4, 0.6);
+            ground[cell] = Math.min(1.5, height[cell]) + 4 * mountains[cell] + 0.9 * hills + 0.05 * Math.max(0, toCoast[cell]);
+        }
+
+        List<Integer> order = flood(land, ground);
+        reachDeepWater(land, toCoast);
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            flow[cell] = land[cell] ? runoff(climate, cell) / USUAL_RUNOFF : 0;
+        }
+
+        for (int i = order.size() - 1; i >= 0; i--) {
+            int cell = order.get(i);
+
+            if (land[cell] && down[cell] >= 0) {
+                flow[down[cell]] += flow[cell];
+            }
+        }
+
+        // The water of a mouth goes on until it is far from the coast, because the coast can still move by a few hundred blocks.
+        for (int cell = 0; cell < CELLS; cell++) {
+            if (land[cell] && down[cell] >= 0 && !land[down[cell]]) {
+                double water = flow[cell];
+
+                for (int at = down[cell]; at >= 0; at = down[at]) {
+                    water = Math.max(water, flow[at]);
+                    flow[at] = water;
+                }
+            }
+        }
+
+        draw(noise);
+    }
+
+    /** Climbs up from the sea, always at the lowest place first. Hollows fill up until they overflow. */
+    private List<Integer> flood(boolean[] land, double[] ground) {
+        List<Integer> order = new ArrayList<>(CELLS);
+        PriorityQueue<Wet> next = new PriorityQueue<>();
+        boolean[] seen = new boolean[CELLS];
+        Arrays.fill(down, -1);
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            if (!land[cell]) {
+                seen[cell] = true;
+                next.add(new Wet(0, cell));
+            }
+        }
+
+        while (!next.isEmpty()) {
+            Wet lowest = next.poll();
+            order.add(lowest.cell);
+
+            for (int i = 0; i < 9; i++) {
+                int other = neighbor(lowest.cell, i);
+
+                if (other >= 0 && !seen[other]) {
+                    seen[other] = true;
+                    down[other] = lowest.cell;
+                    // Going diagonally is a longer way, so the slope is less.
+                    double step = i % 2 == 0 ? 0.002 : 0.001;
+                    next.add(new Wet(Math.max(ground[other], lowest.height + step), other));
+                }
+            }
+        }
+
+        return order;
+    }
+
+    /** One of the eight cells around, or -1. Rivers never need to cross a pole. */
+    private static int neighbor(int cell, int number) {
+        int row = cell / WIDTH + number / 3 - 1;
+
+        if (number == 4 || row < 0 || row >= HEIGHT) {
+            return -1;
+        }
+
+        return row * WIDTH + Math.floorMod(cell % WIDTH + number % 3 - 1, WIDTH);
+    }
+
+    private void reachDeepWater(boolean[] land, double[] toCoast) {
+        for (int cell = 0; cell < CELLS; cell++) {
+            if (land[cell] || toCoast[cell] < -5) {
+                continue;
+            }
+
+            double farthest = toCoast[cell];
+
+            for (int i = 0; i < 9; i++) {
+                int other = neighbor(cell, i);
+
+                if (other >= 0 && toCoast[other] < farthest) {
+                    farthest = toCoast[other];
+                    down[cell] = other;
+                }
+            }
+        }
+    }
+
+    /** What is left of the rain after evaporation, in millimeters per year, by the curve of Budyko. */
+    private static double runoff(Climate climate, int cell) {
+        int coarse = cell / WIDTH / 2 * Climate.WIDTH + cell % WIDTH / 2;
+        double rain = climate.summerRain[coarse] + climate.winterRain[coarse];
+
+        if (rain < 1) {
+            return 0;
+        }
+
+        // The curve wants to know how much could evaporate. Warm air can take up more.
+        double possible = Math.max(150, 300 + 45 * climate.temperature[coarse]);
+        double dry = possible / rain;
+        double evaporates = Math.sqrt(dry * Math.tanh(1 / dry) * (1 - StrictMath.exp(-dry)));
+        return rain * Math.max(0, 1 - evaporates);
+    }
+
+    private void draw(Noise noise) {
+        List<List<float[]>> near = new ArrayList<>();
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            near.add(null);
+        }
+
+        boolean[] hasSource = new boolean[CELLS];
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            if (down[cell] >= 0 && flow[cell] >= SMALLEST) {
+                hasSource[down[cell]] = true;
+            }
+        }
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            if (down[cell] < 0 || flow[cell] < SMALLEST) {
+                continue;
+            }
+
+            int middle = down[cell];
+            double[] from = point(noise, cell, cell);
+            double[] bend = point(noise, middle, cell);
+
+            if (!hasSource[cell]) {
+                // A river starts here.
+                add(near, from[0], from[1], (from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, flow[cell], flow[cell]);
+            }
+
+            if (down[middle] < 0) {
+                add(near, (from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, bend[0], bend[1], flow[cell], flow[cell]);
+                continue;
+            }
+
+            // From halfway to this cell to halfway to the next one, around the cell. Joining rivers meet without a corner.
+            double[] to = point(noise, down[middle], cell);
+            double lastX = (from[0] + bend[0]) / 2;
+            double lastZ = (from[1] + bend[1]) / 2;
+
+            for (int i = 1; i <= PIECES; i++) {
+                double part = i / (double) PIECES;
+                double a = 0.5 * (1 - part) * (1 - part);
+                double c = 0.5 * part * part;
+                double b = 1 - a - c;
+                double x = a * from[0] + b * bend[0] + c * to[0];
+                double z = a * from[1] + b * bend[1] + c * to[1];
+                double before = (i - 1.0) / PIECES;
+                add(near, lastX, lastZ, x, z, Noise.lerp(before, flow[cell], flow[middle]), Noise.lerp(part, flow[cell], flow[middle]));
+                lastX = x;
+                lastZ = z;
+            }
+        }
+
+        for (int cell = 0; cell < CELLS; cell++) {
+            List<float[]> found = near.get(cell);
+
+            if (found != null) {
+                float[] all = new float[found.size() * 6];
+
+                for (int i = 0; i < found.size(); i++) {
+                    System.arraycopy(found.get(i), 0, all, i * 6, 6);
+                }
+
+                pieces[cell] = all;
+            }
+        }
+    }
+
+    /** Where the river goes through a cell. Not always the middle, or rivers would only run in eight directions. */
+    private static double[] point(Noise noise, int cell, int close) {
+        int hash = noise.hash(cell % WIDTH, cell / WIDTH);
+        double x = cell % WIDTH + 0.7 * ((hash & 0xFFFF) / 65535.0 - 0.5);
+        double z = cell / WIDTH + 0.7 * ((hash >>> 16) / 65535.0 - 0.5);
+
+        // On the other end of the map.
+        if (x - close % WIDTH > WIDTH / 2.0) {
+            x -= WIDTH;
+        } else if (close % WIDTH - x > WIDTH / 2.0) {
+            x += WIDTH;
+        }
+
+        return new double[] {x, z};
+    }
+
+    private static void add(List<List<float[]>> near, double x1, double z1, double x2, double z2, double flow1, double flow2) {
+        int reach = (int) FARTHEST + 1;
+        int column = Noise.floor((x1 + x2) / 2);
+        int row = Noise.floor((z1 + z2) / 2);
+
+        for (int j = -reach; j <= reach; j++) {
+            for (int i = -reach; i <= reach; i++) {
+                if (row + j < 0 || row + j >= HEIGHT) {
+                    continue;
+                }
+
+                int wrapped = Math.floorMod(column + i, WIDTH);
+                int shift = wrapped - (column + i);
+                int cell = (row + j) * WIDTH + wrapped;
+
+                if (near.get(cell) == null) {
+                    near.set(cell, new ArrayList<>());
+                }
+
+                near.get(cell).add(new float[] {(float) (x1 + shift), (float) z1, (float) (x2 + shift), (float) z2, (float) flow1,
+                        (float) flow2});
+            }
+        }
+    }
+
+    /** @param spacing how many cells of usual runoff make a river */
+    void nearest(double x, double z, double spacing, double[] result) {
+        int column = Math.min(WIDTH - 1, Noise.floor(x));
+        int row = Math.min(HEIGHT - 1, Noise.floor(z));
+        float[] close = pieces[row * WIDTH + column];
+        double best = FARTHEST;
+        double size = 1;
+
+        if (close != null) {
+            for (int i = 0; i < close.length; i += 6) {
+                double dx = close[i + 2] - close[i];
+                double dz = close[i + 3] - close[i + 1];
+                double length = dx * dx + dz * dz;
+                double part = length == 0 ? 0 : Noise.clamp(((x - close[i]) * dx + (z - close[i + 1]) * dz) / length, 0, 1);
+                double water = Noise.lerp(part, close[i + 4], close[i + 5]) / spacing;
+
+                if (water < 1) {
+                    // Smaller streams fade out instead of ending at once.
+                    if (water < 0.7) {
+                        continue;
+                    }
+                }
+
+                double awayX = x - close[i] - part * dx;
+                double awayZ = z - close[i + 1] - part * dz;
+                double distance = Math.sqrt(awayX * awayX + awayZ * awayZ);
+
+                if (water < 1) {
+                    distance += (1 - water) / 0.3 * FARTHEST;
+                }
+
+                if (distance < best) {
+                    best = distance;
+                    size = water;
+                }
+            }
+        }
+
+        result[0] = best;
+        result[1] = size;
+    }
+}

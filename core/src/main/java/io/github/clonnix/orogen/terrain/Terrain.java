@@ -4,6 +4,8 @@ import static io.github.clonnix.orogen.terrain.Noise.clamp;
 import static io.github.clonnix.orogen.terrain.Noise.lerp;
 import static io.github.clonnix.orogen.terrain.Noise.smoothstep;
 
+import io.github.clonnix.orogen.planet.Planet;
+
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -62,6 +64,13 @@ public final class Terrain {
     private final Landscape landscape;
     private final Landmarks landmarks;
     private final Rocks rocks;
+
+    private final long seed;
+    private final boolean hasPlanet;
+    private final double planetLand;
+    /** Blocks between two places of the planet's maps. */
+    private final double planetCell;
+    private volatile Planet planet;
 
     private final double scale;
     private final double continentSize;
@@ -131,6 +140,11 @@ public final class Terrain {
         climateEdges = new Noise(seed, 22);
         variants = new Noise(seed, 19);
 
+        this.seed = seed;
+        hasPlanet = settings.get(Setting.PLANET) > 0;
+        // The earth has 29 % land. A bit more leaves more room to live, without losing the oceans.
+        planetLand = 0.15 + 0.45 * settings.get(Setting.LAND_AMOUNT);
+        planetCell = settings.get(Setting.PLANET_SIZE) / Planet.WIDTH;
         scale = settings.get(Setting.TERRAIN_SCALE);
         continentSize = settings.get(Setting.CONTINENT_SIZE);
         landShift = (settings.get(Setting.LAND_AMOUNT) - 0.5) * 1.15;
@@ -173,13 +187,31 @@ public final class Terrain {
         landmarks = new Landmarks(this, seed, settings);
     }
 
+    /** What the planet is like here, or null in worlds without one. The first call takes about a second. */
+    public Planet.Place planetAt(double x, double z) {
+        if (!hasPlanet) {
+            return null;
+        }
+
+        // Not made in the constructor, because that would stop the settings screen for a moment.
+        Planet known = planet;
+
+        if (known == null) {
+            known = Planet.of(seed, planetLand);
+            planet = known;
+        }
+
+        return known.at(x / planetCell, z / planetCell);
+    }
+
     private double raised(double x, double z, boolean simulated) {
         return simulated ? landscape.height(x, z) : shape(x, z).height;
     }
 
     /** Close to the sea and to large rivers the ground stays as it was, so that banks and beaches keep their shape. */
     private double shaped(double x, double z, Shape here) {
-        double free = smoothstep(riverWidth * 1.3, riverWidth * 1.3 + 40, here.riverDistance) * smoothstep(0.004, 0.04, here.inland);
+        double wide = riverWidth * here.riverSize * 1.3;
+        double free = smoothstep(wide, wide + 40, here.riverDistance) * smoothstep(0.004, 0.04, here.inland);
         double shaped = SEA_LEVEL + Math.max(1, landscape.height(x, z));
         // Plains are meant for building, so they only get a hint of it.
         double hilly = 0.12 + 0.88 * smoothstep(18, 70, here.relief * here.valley);
@@ -189,7 +221,7 @@ public final class Terrain {
     private void landWithoutWater(double x, double z, double[] result) {
         Shape shape = shape(x, z);
         // Water falls over the edge of a cliff, so valleys behind it end at its top.
-        boolean end = shape.inland <= 0.022 * smoothstep(0.3, 0.7, shape.cliff) || shape.riverDistance < riverWidth * 1.3 + 4;
+        boolean end = shape.inland <= 0.022 * smoothstep(0.3, 0.7, shape.cliff) || shape.riverDistance < riverWidth * shape.riverSize * 1.3 + 4;
         result[0] = Math.max(0, shape.height - SEA_LEVEL);
         result[1] = end ? 1 : 0;
         result[2] = result[0] * 1.7 + 12;
@@ -202,6 +234,8 @@ public final class Terrain {
         double mountain;
         double peak;
         double riverDistance;
+        /** How wide the river is, compared to a usual one. */
+        double riverSize = 1;
         double valley;
         double coast;
         double island;
@@ -209,6 +243,8 @@ public final class Terrain {
         double relief;
         /** From 0 at a beach to 1 at a cliff. */
         double cliff;
+        /** Null in worlds without a planet. */
+        Planet.Place planet;
     }
 
     private static final class Remembered {
@@ -322,17 +358,24 @@ public final class Terrain {
             height += gullies.at(x, z, slopeX, slopeZ, here.peak) * land * relief;
         }
 
-        height = addDunes(x, z, addLake(x, z, addLedges(x, z, height, slope), here), here);
+        Weather weather = weather(x, z, here);
+        height = addDunes(x, z, addLake(x, z, addLedges(x, z, height, slope), here), here, weather);
         height = limit(height);
         Ground ground = new Ground();
         ground.inland = here.inland;
         ground.mountain = here.mountain;
         ground.riverDistance = here.riverDistance;
+
+        if (here.planet != null) {
+            ground.volcanic = here.planet.volcanoes;
+            ground.folded = here.planet.oldMountains;
+        }
+
         ground.steepness = slope;
         // The ground faces north when it gets higher towards the south.
         ground.shade = slopeZ / (1 + slope);
         ground.height = carveRiver(x, z, height, here, ground);
-        addClimate(x, z, ground, here);
+        addClimate(x, z, ground, here, weather);
         return ground;
     }
 
@@ -439,7 +482,18 @@ public final class Terrain {
         double wx = x + warpX.layered(x * frequency, z * frequency, 2, 0.45) * warp;
         double wz = z + warpZ.layered(x * frequency, z * frequency, 2, 0.45) * warp;
 
-        double inland = continents.layered(wx / continentSize, wz / continentSize, 4, 0.42) * 1.5 + landShift;
+        shape.planet = planetAt(wx, wz);
+        double inland;
+
+        if (shape.planet == null) {
+            inland = continents.layered(wx / continentSize, wz / continentSize, 4, 0.42) * 1.5 + landShift;
+        } else {
+            // The planet knows the coast to about 200 blocks. Bays, headlands and islands are smaller than that.
+            double blocks = shape.planet.coast * planetCell * 0.001;
+            inland = blocks / Math.sqrt(1 + blocks * blocks);
+            inland += continents.layered(wx / 1500, wz / 1500, 4, 0.5) * 0.36 * smoothstep(0.75, 0.2, Math.abs(inland));
+        }
+
         inland += coasts.layered(wx / 460, wz / 460, 4, 0.55) * 0.3 * coastDetail * smoothstep(0.35, 0.1, Math.abs(inland));
         shape.island = 0;
 
@@ -460,14 +514,14 @@ public final class Terrain {
         shape.coast = smoothstep(0, coastWidth, inland);
 
         if (inland <= 0) {
-            shape.height = SEA_LEVEL - 1.5 - depth(wx, wz, -inland, cliff);
+            shape.height = SEA_LEVEL - 1.5 - depth(wx, wz, -inland, cliff, shape.planet);
             shape.riverDistance = Double.MAX_VALUE;
             shape.valley = 1;
             return shape;
         }
 
         // Mountain ranges follow lines, like where two plates of the earth meet, instead of being round blobs.
-        double mountain = range(wx, wz) * smoothstep(0.015, 0.2, inland);
+        double mountain = range(wx, wz, shape.planet) * smoothstep(0.015, 0.2, inland);
         shape.mountain = mountain;
 
         // Sharp crests that branch, mixed with round tops. The steeper the player wants it, the more crests.
@@ -481,6 +535,12 @@ public final class Terrain {
         double mountains = mountainHeight * envelope * summit;
 
         double rough = hilliness.layered(wx / (1300 * scale), wz / (1300 * scale), 2, 0.5) * 1.3 + 0.5;
+
+        if (shape.planet != null) {
+            // Worn ranges and the feet of young ones are hilly. The old middle of a continent is flat.
+            rough += 0.75 * smoothstep(0.05, 0.4, shape.planet.oldMountains) + 0.32;
+        }
+
         rough = smoothstep(plainsAmount - 0.3, plainsAmount + 0.45, rough);
         double hill = (hills.layered(wx / (380 * scale), wz / (380 * scale), 2, 0.35) * 0.75 + 0.42) * hillHeight;
         double bump = bumps.layered(wx / (170 * scale), wz / (170 * scale), 2, 0.4) * 3.2;
@@ -502,12 +562,12 @@ public final class Terrain {
 
         double above = low + mountains;
 
-        double distance = riverWidth > 0 ? riverDistance(wx, wz) : Double.MAX_VALUE;
+        double distance = riverWidth > 0 ? riverDistance(wx, wz, shape) : Double.MAX_VALUE;
         shape.riverDistance = distance;
         shape.valley = 1;
 
         if (riverWidth > 0) {
-            shape.valley = valley(wx, wz, distance, above, mountain);
+            shape.valley = valley(wx, wz, distance, above, mountain, shape.riverSize);
         }
         shape.height = SEA_LEVEL + 0.6 + (1.8 * Math.min(1, shape.coast * 1.6)) + (above - 1.5) * shape.valley * shape.coast;
         return shape;
@@ -522,20 +582,33 @@ public final class Terrain {
     }
 
     /** How much a mountain range is here, from 0 to 1, if there is land. */
-    private double range(double x, double z) {
+    private double range(double x, double z, Planet.Place planet) {
         if (mountainAmount == 0) {
             return 0;
         }
 
         double line = 1.1 - rounded(ranges.layered(x / rangeSpacing, z / rangeSpacing, 2, 0.35)) * 2.4;
         double gaps = rangeGaps.layered(x / (rangeSpacing * 1.3), z / (rangeSpacing * 1.3), 2, 0.5);
+
+        if (planet != null) {
+            // Mountains stand where plates met. The noise only splits a range into chains, with passes in between.
+            double pushed = planet.mountains * (0.75 + 0.9 * mountainAmount) + 0.13 * planet.oldMountains;
+            return smoothstep(0.12, 0.62, pushed * (0.72 + 0.28 * line + 0.3 * gaps));
+        }
+
         double start = 1.12 - 1.05 * mountainAmount;
         return smoothstep(start - 0.42, start + 0.34, line + gaps * 0.75);
     }
 
-    private double depth(double x, double z, double out, double cliff) {
+    private double depth(double x, double z, double out, double cliff, Planet.Place planet) {
         double shelf = 13 * smoothstep(0, lerp(cliff, 0.1, 0.03), out);
         double deep = (oceanDepth - 13) * smoothstep(0.1, 0.34, out);
+
+        if (planet != null) {
+            // Young ocean floor is warm and stands high, old floor is deep, and trenches are the deepest.
+            deep *= clamp(planet.depth / 4.8, 0.35, 1.7);
+        }
+
         double uneven = seafloor.layered(x / 260, z / 260, 4, 0.5) * (3 + 0.28 * deep);
         return Math.max(0, shelf + deep + uneven * smoothstep(0.02, 0.12, out));
     }
@@ -544,14 +617,14 @@ public final class Terrain {
      * How much of the ground's height is left at some distance from a river, from 0 to 1. Valleys look different per region:
      * wide with gentle sides, U-shaped like glaciers leave them, or a canyon through flat land.
      */
-    private double valley(double x, double z, double distance, double above, double mountain) {
+    private double valley(double x, double z, double distance, double above, double mountain, double riverSize) {
         double style = valleyStyles.layered(x / (2300 * scale), z / (2300 * scale), 2, 0.4);
         double canyon = smoothstep(0.22, 0.34, style) * smoothstep(0.35, 0.1, mountain);
         double glacial = smoothstep(-0.1, -0.24, style);
 
         // High ground needs a wide valley. Otherwise, rivers would run through impossible canyons.
         double width = (55 + 0.95 * above) * valleyWidth * Math.sqrt(scale) * lerp(canyon, 1, 0.45);
-        double floor = (riverWidth * 1.6 + 6) * lerp(glacial, lerp(canyon, 1, 0.7), 2.4);
+        double floor = (riverWidth * riverSize * 1.6 + 6) * lerp(glacial, lerp(canyon, 1, 0.7), 2.4);
         double side = Math.max(0, distance - floor) / width;
         double gentle = 1 - Math.exp(-side * (0.35 + side));
         double round = 1 - Math.exp(-2.2 * side * side);
@@ -559,12 +632,23 @@ public final class Terrain {
     }
 
     /** Rivers follow the line where a noise is 0. Dividing by how fast the noise changes turns it into a distance in blocks. */
-    private double riverDistance(double x, double z) {
+    private double riverDistance(double x, double z, Shape shape) {
         // Bends of a few hundred blocks, so that rivers do not run through the land like a road.
         double bendX = riverBends.layered(x / 330, z / 330, 2, 0.4) * 75;
         double bendZ = riverBends.layered(x / 330 + 91.7, z / 330 - 47.3, 2, 0.4) * 75;
         x += bendX;
         z += bendZ;
+
+        if (hasPlanet) {
+            double[] nearest = new double[2];
+            // About as many blocks between two rivers as the setting says, if it rains as much as usual.
+            double spacing = Math.pow(riverSpacing / planetCell, 2) * 0.11;
+            planet.river(x / planetCell, z / planetCell, Math.max(5 / 0.7, spacing), nearest);
+            // Four times as much water makes a river twice as wide.
+            shape.riverSize = clamp(0.75 * Math.sqrt(nearest[1]), 0.6, 2.4);
+            return nearest[0] * planetCell;
+        }
+
         double value = riverNoise(x, z);
 
         double changeX = (riverNoise(x + 8, z) - value) / 8;
@@ -585,7 +669,7 @@ public final class Terrain {
         }
 
         // Rivers get wider on their way to the sea.
-        double width = riverWidth * (0.8 + 0.35 * riverWidths.layered(x / 500, z / 500, 2, 0.5) + 0.7 * smoothstep(0.3, 0, shape.inland));
+        double width = riverWidth * shape.riverSize * (0.8 + 0.35 * riverWidths.layered(x / 500, z / 500, 2, 0.5) + 0.7 * smoothstep(0.3, 0, shape.inland));
         double bank = width + 7;
 
         if (shape.riverDistance >= bank) {
@@ -609,13 +693,13 @@ public final class Terrain {
     }
 
     /** Sand that the wind has blown together. The side towards the wind is long, and the other one steep. */
-    private double addDunes(double x, double z, double height, Shape shape) {
+    private double addDunes(double x, double z, double height, Shape shape, Weather weather) {
         if (duneAmount == 0 || shape.inland < 0.06 || shape.riverDistance < 70 || shape.relief > 40
-                || height < SEA_LEVEL + 3 || baseTemperature(x, z) < 0.5) {
+                || height < SEA_LEVEL + 3 || weather.temperature < 0.5) {
             return height;
         }
 
-        double dry = smoothstep(0.1, -0.15, baseHumidity(x, z)) * smoothstep(0.5, 0.65, baseTemperature(x, z));
+        double dry = smoothstep(0.1, -0.15, weather.humidity) * smoothstep(0.5, 0.65, weather.temperature);
         double sandy = dry * smoothstep(-0.2, 0.25, dunes.layered(x / 600, z / 600, 2, 0.5)) * duneAmount
                 * smoothstep(70, 140, shape.riverDistance) * smoothstep(40, 22, shape.relief);
 
@@ -630,30 +714,71 @@ public final class Terrain {
         return height + Math.max(0, tall) * shapeOfDune * sandy;
     }
 
-    private double baseTemperature(double x, double z) {
-        return temperatures.layered(x / climateSize, z / climateSize, 3, 0.35) * 1.5 + temperatureShift;
+    /** Warmth and rain at the height of the sea, in the numbers that Minecraft picks biomes with. */
+    private record Weather(double temperature, double humidity) {
+    }
+
+    private Weather weather(double x, double z, Shape shape) {
+        double temperature;
+        double humidity;
+        double wind = 1;
+
+        if (shape.planet == null) {
+            temperature = temperatures.layered(x / climateSize, z / climateSize, 3, 0.35) * 1.5 + temperatureShift;
+            humidity = humidities.layered(x / (climateSize * 0.8), z / (climateSize * 0.8), 3, 0.38) * 1.5 + humidityShift;
+        } else {
+            double degrees = shape.planet.temperature + 15 * temperatureShift;
+            double wetness = shape.planet.wetness() * Math.pow(4, humidityShift);
+            wind = clamp(shape.planet.wind / 2, -1, 1);
+            temperature = between(DEGREES, degrees) + 0.22 * temperatures.layered(x / 1100, z / 1100, 4, 0.5);
+            humidity = between(WETNESS, wetness) + 0.2 * humidities.layered(x / 800, z / 800, 3, 0.5);
+            // Minecraft has only deserts in its hottest climate, so only places that are dry and warm enough may get there.
+            temperature += 0.45 * smoothstep(0.62, 0.42, wetness) * smoothstep(12, 19, degrees);
+        }
+
+        return new Weather(temperature, humidity + rainShadow(x, z, wind));
+    }
+
+    /** Degrees Celsius, and the number that Minecraft has for a climate like that. */
+    private static final double[][] DEGREES = {{-22, -1}, {-4, -0.45}, {5, -0.15}, {15, 0.2}, {24, 0.48}, {32, 0.52}};
+    /** Rain compared to the limit below which Köppen calls a place dry, and Minecraft's number. */
+    private static final double[][] WETNESS = {{0, -1}, {0.5, -0.35}, {1, -0.1}, {1.5, 0.1}, {2.4, 0.3}, {5, 1}};
+
+    private static double between(double[][] line, double value) {
+        for (int i = 1; i < line.length; i++) {
+            if (value < line[i][0] || i == line.length - 1) {
+                double part = clamp((value - line[i - 1][0]) / (line[i][0] - line[i - 1][0]), 0, 1);
+                return lerp(part, line[i - 1][1], line[i][1]);
+            }
+        }
+
+        throw new IllegalArgumentException("A line needs two points");
     }
 
     /**
-     * The wind comes from the west. Mountains force it up, so it rains on their western side, and the land behind them stays
-     * dry.
+     * Mountains force the wind up, so it rains on the side that it comes from, and the land behind them stays dry. The planet
+     * already knows this for whole ranges. This adds single valleys and slopes.
+     *
+     * @param wind 1 if it comes from the west and -1 if it comes from the east
      */
-    private double baseHumidity(double x, double z) {
-        double humidity = humidities.layered(x / (climateSize * 0.8), z / (climateSize * 0.8), 3, 0.38) * 1.5 + humidityShift;
-
-        if (rainShadow > 0) {
-            double before = Math.max(range(x - 260, z), Math.max(range(x - 600, z), 0.7 * range(x - 1000, z)));
-            double here = range(x + 180, z);
-            humidity += rainShadow * (0.45 * here * (1 - before) - 0.6 * before * (1 - 0.6 * here));
+    private double rainShadow(double x, double z, double wind) {
+        if (rainShadow == 0 || mountainAmount == 0) {
+            return 0;
         }
 
-        return humidity;
+        double before = Math.max(rangeAt(x - 260 * wind, z), Math.max(rangeAt(x - 600 * wind, z), 0.7 * rangeAt(x - 1000 * wind, z)));
+        double here = rangeAt(x + 180 * wind, z);
+        return Math.abs(wind) * rainShadow * (0.45 * here * (1 - before) - 0.6 * before * (1 - 0.6 * here));
     }
 
-    private void addClimate(double x, double z, Ground ground, Shape shape) {
+    private double rangeAt(double x, double z) {
+        return range(x, z, planetAt(x, z));
+    }
+
+    private void addClimate(double x, double z, Ground ground, Shape shape, Weather weather) {
         double height = ground.height;
-        double temperature = baseTemperature(x, z);
-        double humidity = baseHumidity(x, z);
+        double temperature = weather.temperature;
+        double humidity = weather.humidity;
         // Ragged borders between biomes, instead of smooth curves.
         temperature += climateEdges.layered(x / 140, z / 140, 3, 0.55) * 0.12;
         humidity += climateEdges.layered(x / 140 + 57.1, z / 140 + 13.9, 3, 0.55) * 0.12;

@@ -1,7 +1,8 @@
 # Orogen
 
-A realistic world type for Minecraft 1.21.1 on NeoForge: mountain ranges with branching gullies, wide river valleys, varied
-coasts, and flat land in between to live on, with its own trees, rocks and rivers. Every setting has a slider, next to a live map of your real seed.
+A realistic world type for Minecraft 1.21.1 on NeoForge. Every world is a planet with its own history: plates break apart and
+collide, mountains fold up where they meet, wind carries rain over the land, and rivers bring it back to the sea. Every setting
+has a slider, next to a live map of your real seed.
 
 ## How to use it
 
@@ -12,6 +13,18 @@ coasts, and flat land in between to live on, with its own trees, rocks and river
 Settings are saved inside the world, so changing a slider never damages a world that already exists.
 
 On a server, set `level-type=orogen\:orogen` before the world is made. It uses the standard settings.
+
+## The planet
+
+| What | How |
+|---|---|
+| Continents and mountains | 13 plates move for 240 million years. Ranges stand where they collided, and islands where ocean floor sinks. |
+| Climate | North is cold until the pole, and south is warm until the equator. If you start on the southern half, it is the other way around. Wind, currents and mountains decide where it rains. |
+| Rivers | Follow from rain and height. They join, never run in a circle, and always reach the sea. |
+| Size | 64000 blocks around, and 32000 from pole to pole. Then it repeats. Change it with Planet Size. |
+
+You start in a mild climate, close to a coast and to mountains. [docs/SCIENCE.md](docs/SCIENCE.md) has the sources, the
+simplifications, and what is still missing. To get endless land from noise like before, set Planet to 0.
 
 ## Nature
 
@@ -50,10 +63,10 @@ Do not combine it with another mod's *terrain* and expect a mix. A world has one
 
 | Part | What it does |
 |---|---|
-| `core` | The terrain itself, without any Minecraft code. `Terrain` works out the height, river and climate of one place, `Landscape` simulates how water shapes the valleys, `Erosion` adds small gullies, `Landmarks` has arches, spikes and caverns, `Rocks` knows the layers of rock, and `Nature` decides what grows where. |
+| `core` | The terrain itself, without any Minecraft code. `Planet` is calculated once for a world, with its plates, climate and rivers. `Terrain` works out the height, river and climate of one place, `Landscape` simulates how water shapes the valleys, `Erosion` adds small gullies, `Landmarks` has arches, spikes and caverns, `Rocks` knows the layers of rock, and `Nature` decides what grows where. |
 | `neoforge` | `TerrainFunction` hands those numbers to Minecraft's own noise generator, which adds caves, ores, water and biomes. `OwnNature` swaps the trees, only in worlds of this type. |
 
-Coasts, large rivers and mountain ranges are calculated for every place alone. The valleys between them are simulated in tiles
+Below the size of the planet's maps, coasts, large rivers and mountain ranges are calculated for every place alone. The valleys between them are simulated in tiles
 of 2048 blocks, which takes about a quarter of a second for 16384 chunks. Large rivers are all at the height of the sea, so
 water on one side never changes the other side. That is why neighboring tiles agree, and the last small differences are
 blended. Other mods can ask for the height of any place without generating it.

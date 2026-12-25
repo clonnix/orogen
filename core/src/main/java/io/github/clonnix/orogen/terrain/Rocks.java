@@ -69,7 +69,23 @@ public final class Rocks {
 
     private Material[] kinds(int x, int z) {
         double region = regions.layered(x / 1500.0, z / 1500.0, 2, 0.4);
-        return region < -0.22 ? VOLCANIC : region < 0.02 ? SLATE : region < 0.24 ? LIMESTONE : GRANITE;
+        Ground ground = terrain.block(x, z);
+
+        if (ground.volcanic < 0) {
+            return region < -0.22 ? VOLCANIC : region < 0.02 ? SLATE : region < 0.24 ? LIMESTONE : GRANITE;
+        }
+
+        if (ground.volcanic + 0.3 * region > 0.28) {
+            return VOLCANIC;
+        }
+
+        // Mud that was folded into mountains becomes slate, with granite from below. Flat land that seas have covered has
+        // limestone, and the oldest middle of a continent is bare granite again.
+        if (ground.folded + 0.4 * region > 0.25) {
+            return region > 0.05 ? GRANITE : SLATE;
+        }
+
+        return region > 0.2 ? GRANITE : LIMESTONE;
     }
 
     /**

@@ -65,7 +65,8 @@ class TerrainTest {
             for (int z = 0; z < 2000; z += 8) {
                 for (int x = 2048 - 300; x < 2048 + 300; x += 4) {
                     double step = Math.abs(terrain.block(x + 4, z).height - terrain.block(x, z).height);
-                    assertTrue(step < 24, "a step of " + step + " at " + x + ", " + z + " with seed " + seed);
+                    // Cliffs at the sea are meant to be steep.
+                    assertTrue(step < 24 || Math.abs(terrain.block(x, z).inland) < 0.03, "a step of " + step + " at " + x + ", " + z + " with seed " + seed);
                 }
             }
         }

@@ -17,6 +17,10 @@ public final class Ground {
     /** From -1 for ground that faces the sun in the south to 1 for ground that faces north. */
     public double shade;
 
+    /** What the history of the planet left in the rock, from 0 to about 1. Below 0 in worlds without a planet. */
+    public double volcanic = -1;
+    public double folded = -1;
+
     public double continentalness;
     public double erosion;
     public double weirdness;
