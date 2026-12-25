@@ -39,6 +39,7 @@ import org.slf4j.Logger;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -48,7 +49,7 @@ public final class SmokeTest {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String SEED = "20261225";
     private static final int CHUNKS_AROUND = 12;
-    private static final long LONGEST = 25 * 60_000L;
+    private static final long LONGEST = 12 * 60_000L;
 
     private final Minecraft minecraft = Minecraft.getInstance();
     private final long start = Util.getMillis();
@@ -62,6 +63,27 @@ public final class SmokeTest {
 
     public SmokeTest() {
         NeoForge.EVENT_BUS.addListener(this::tick);
+        Thread watchdog = new Thread(this::watch, "smoke-test-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+    }
+
+    /** When loading a world hangs, the game does not tick anymore, so only another thread can tell what it is waiting for. */
+    private void watch() {
+        try {
+            Thread.sleep(LONGEST + 30_000);
+        } catch (InterruptedException stopped) {
+            return;
+        }
+
+        Thread.getAllStackTraces().forEach((thread, stack) -> {
+            if (stack.length > 0) {
+                LOGGER.error("SMOKE TEST: {} is {} at\n    {}", thread.getName(), thread.getState(),
+                        String.join("\n    ", Arrays.stream(stack).limit(25).map(Object::toString).toList()));
+            }
+        });
+        LOGGER.error("SMOKE TEST FAILED at step {}, the game hangs", step);
+        Runtime.getRuntime().halt(1);
     }
 
     private void tick(ClientTickEvent.Post event) {

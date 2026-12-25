@@ -54,7 +54,12 @@ public record RockSurface(TerrainSettings settings) implements SurfaceRules.Rule
                 scree = steep || height < Terrain.SEA_LEVEL ? 0 : rocks.scree(x, z);
             }
 
-            if (steep && y > height - CLIFF_DEPTH || this.isLandmark(x, y, z)) {
+            // This is asked for every block down to the bottom of the world, and most of them are far below all of this.
+            if (y < height - CLIFF_DEPTH) {
+                return null;
+            }
+
+            if (steep || y > height - 1 && this.isLandmark(x, y, z)) {
                 return MaterialBlocks.state(rocks.at(x, y, z));
             }
 

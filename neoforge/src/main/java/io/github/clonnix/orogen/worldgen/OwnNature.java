@@ -12,12 +12,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.carver.ConfiguredWorldCarver;
 import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.neoforged.neoforge.common.util.Lazy;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 
 import java.util.ArrayList;
@@ -62,9 +64,12 @@ public final class OwnNature {
 
             Function<Holder<Biome>, BiomeGenerationSettings> normal = generator.generationSettingsGetter;
             Map<Holder<Biome>, BiomeGenerationSettings> changed = new ConcurrentHashMap<>();
-            generator.generationSettingsGetter =
+            Function<Holder<Biome>, BiomeGenerationSettings> getter =
                     biome -> changed.computeIfAbsent(biome, key -> change(key, normal.apply(key), own, trees, boulders));
-            generator.refreshFeaturesPerStep();
+            generator.generationSettingsGetter = getter;
+            // The generator only sorts the features that it was made with, even when it is told to refresh them.
+            generator.featuresPerStep = Lazy.of(() -> FeatureSorter.buildFeaturesPerStep(
+                    List.copyOf(generator.getBiomeSource().possibleBiomes()), biome -> getter.apply(biome).features(), true));
         });
     }
 
