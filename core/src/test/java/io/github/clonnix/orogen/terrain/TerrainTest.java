@@ -108,6 +108,18 @@ class TerrainTest {
     }
 
     @Test
+    void everyWorldHasAGoodStart() {
+        for (Preset preset : Preset.values()) {
+            for (int seed = 0; seed < 4; seed++) {
+                Terrain terrain = new Terrain(seed, preset.settings);
+                Terrain.Start start = terrain.starts().findFirst().orElseThrow();
+                double height = terrain.block(start.x(), start.z()).height;
+                assertTrue(height > Terrain.SEA_LEVEL && height <= Terrain.SEA_LEVEL + 40, preset + " starts at " + height);
+            }
+        }
+    }
+
+    @Test
     void settingsAreRoundedAndLimited() {
         TerrainSettings settings = TerrainSettings.DEFAULT.with(Setting.MOUNTAIN_HEIGHT, 1e9).with(Setting.ISLANDS, 0.7000001);
         assertEquals(1800, settings.get(Setting.MOUNTAIN_HEIGHT));

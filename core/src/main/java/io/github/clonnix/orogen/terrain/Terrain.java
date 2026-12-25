@@ -4,6 +4,9 @@ import static io.github.clonnix.orogen.terrain.Noise.clamp;
 import static io.github.clonnix.orogen.terrain.Noise.lerp;
 import static io.github.clonnix.orogen.terrain.Noise.smoothstep;
 
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
 /**
  * Works out the ground of a whole world. The height, the rivers and the biomes all come from the same calculation, so a river
  * biome always has water in it and an ocean biome is never dry. Streams Reflowing depends on that to find where water ends.
@@ -19,6 +22,9 @@ public final class Terrain {
 
     /** The highest that ground can get stays this far below the world's top, so there is always sky and room for trees. */
     private static final int ROOM_ABOVE = 40;
+
+    private static final int FARTHEST_START = 6000;
+    private static final int START_STEP = 48;
 
     private final Noise warpX;
     private final Noise warpZ;
@@ -203,6 +209,52 @@ public final class Terrain {
         }
 
         return memory.grounds[slot];
+    }
+
+    /** A place to start in. */
+    public record Start(int x, int z) {
+    }
+
+    /**
+     * Places where a new player can live: low, dry, not too cold and with enough flat land around. The closest to the middle of
+     * the world come first.
+     */
+    public Stream<Start> starts() {
+        return IntStream.rangeClosed(0, FARTHEST_START / START_STEP).boxed().flatMap(ring -> {
+            int places = Math.max(1, ring * 6);
+            return IntStream.range(0, places).mapToObj(i -> {
+                double angle = 2 * Math.PI * i / places;
+                return new Start((int) (Math.cos(angle) * ring * START_STEP), (int) (Math.sin(angle) * ring * START_STEP));
+            });
+        }).filter(this::isGoodStart);
+    }
+
+    private boolean isGoodStart(Start place) {
+        // The quick version sorts out most places, without a simulation.
+        Ground middle = roughly(place.x, place.z);
+
+        if (middle.height < SEA_LEVEL + 1 || middle.height > SEA_LEVEL + 45 || middle.mountain > 0.25
+                || Math.abs(middle.temperature) > 0.45) {
+            return false;
+        }
+
+        double height = block(place.x, place.z).height;
+
+        if (height < SEA_LEVEL + 1 || height > SEA_LEVEL + 40) {
+            return false;
+        }
+
+        int gentle = 0;
+
+        for (int i = -2; i <= 2; i++) {
+            for (int j = -2; j <= 2; j++) {
+                int x = place.x + i * 24;
+                int z = place.z + j * 24;
+                gentle += block(x, z).height >= SEA_LEVEL && steepness(x, z) < 0.35 ? 1 : 0;
+            }
+        }
+
+        return gentle >= 20;
     }
 
     /** How steep the finished ground is, gullies included. Measured between the places that Minecraft builds the ground from. */

@@ -45,21 +45,23 @@ public final class OrogenWorld {
 
     /** The settings that a world was given, or nothing if it is another kind of world. */
     public static Optional<TerrainSettings> settings(WorldDimensions dimensions) {
-        return dimensions.get(LevelStem.OVERWORLD).flatMap(stem -> {
-            if (!(stem.generator() instanceof NoiseBasedChunkGenerator generator)) {
-                return Optional.empty();
+        return dimensions.get(LevelStem.OVERWORLD).flatMap(stem -> settings(stem.generator()));
+    }
+
+    public static Optional<TerrainSettings> settings(ChunkGenerator generator) {
+        if (!(generator instanceof NoiseBasedChunkGenerator noiseBased)) {
+            return Optional.empty();
+        }
+
+        TerrainSettings[] found = new TerrainSettings[1];
+        noiseBased.generatorSettings().value().noiseRouter().continents().mapAll(function -> {
+            if (function instanceof TerrainFunction terrain) {
+                found[0] = terrain.settings();
             }
 
-            TerrainSettings[] found = new TerrainSettings[1];
-            generator.generatorSettings().value().noiseRouter().continents().mapAll(function -> {
-                if (function instanceof TerrainFunction terrain) {
-                    found[0] = terrain.settings();
-                }
-
-                return function;
-            });
-            return Optional.ofNullable(found[0]);
+            return function;
         });
+        return Optional.ofNullable(found[0]);
     }
 
     /** Whether {@link #apply} was used on this world. The plain world type has not looked at other biome mods yet. */
