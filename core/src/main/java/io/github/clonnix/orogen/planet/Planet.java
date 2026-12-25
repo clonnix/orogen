@@ -36,7 +36,7 @@ public final class Planet {
     private static final int WIND = 9;
     private static final int MAPS = 10;
 
-    private static final int REMEMBERED = 6;
+    private static final int REMEMBERED = 3;
     private static final Map<Key, Planet> KNOWN = new LinkedHashMap<>(16, 0.75F, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, Planet> eldest) {

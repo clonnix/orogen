@@ -25,6 +25,11 @@ public final class Drainage {
     /** Smaller rivers than this are never needed, whatever the settings are. In cells of usual runoff. */
     private static final double SMALLEST = 5;
 
+    /** Cells along one side of a block. */
+    private static final int BLOCK = 4;
+    private static final int BLOCKS_WIDE = WIDTH / BLOCK;
+    private static final int BLOCKS_HIGH = HEIGHT / BLOCK;
+
     /** In cells. */
     private static final int SMALLEST_SEA = 60;
 
@@ -33,8 +38,15 @@ public final class Drainage {
     /** All water that comes through, in cells of usual runoff. */
     final double[] flow = new double[CELLS];
 
-    /** Pieces of rivers close to each cell: from x, from z, to x, to z, flow. */
-    private final float[][] pieces = new float[CELLS][];
+    /** All rivers in straight pieces: from x, from z, to x, to z, flow at the start and at the end. */
+    private float[] pieces = new float[6 * 4096];
+    private int count;
+    /**
+     * The pieces close to each block of cells. Those of block i are in {@link #close} from {@code starts[i]} to
+     * {@code starts[i + 1]}. Every piece is only stored once, or a planet would need over a hundred megabytes.
+     */
+    private final int[] starts = new int[BLOCKS_WIDE * BLOCKS_HIGH + 1];
+    private int[] close;
 
     private record Wet(double height, int cell) implements Comparable<Wet> {
         @Override
@@ -204,12 +216,6 @@ public final class Drainage {
     }
 
     private void draw(Noise noise) {
-        List<List<float[]>> near = new ArrayList<>();
-
-        for (int cell = 0; cell < CELLS; cell++) {
-            near.add(null);
-        }
-
         boolean[] hasSource = new boolean[CELLS];
 
         for (int cell = 0; cell < CELLS; cell++) {
@@ -229,11 +235,11 @@ public final class Drainage {
 
             if (!hasSource[cell]) {
                 // A river starts here.
-                add(near, from[0], from[1], (from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, flow[cell], flow[cell]);
+                add(from[0], from[1], (from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, flow[cell], flow[cell]);
             }
 
             if (down[middle] < 0) {
-                add(near, (from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, bend[0], bend[1], flow[cell], flow[cell]);
+                add((from[0] + bend[0]) / 2, (from[1] + bend[1]) / 2, bend[0], bend[1], flow[cell], flow[cell]);
                 continue;
             }
 
@@ -250,23 +256,50 @@ public final class Drainage {
                 double x = a * from[0] + b * bend[0] + c * to[0];
                 double z = a * from[1] + b * bend[1] + c * to[1];
                 double before = (i - 1.0) / PIECES;
-                add(near, lastX, lastZ, x, z, Noise.lerp(before, flow[cell], flow[middle]), Noise.lerp(part, flow[cell], flow[middle]));
+                add(lastX, lastZ, x, z, Noise.lerp(before, flow[cell], flow[middle]), Noise.lerp(part, flow[cell], flow[middle]));
                 lastX = x;
                 lastZ = z;
             }
         }
 
-        for (int cell = 0; cell < CELLS; cell++) {
-            List<float[]> found = near.get(cell);
+        pieces = Arrays.copyOf(pieces, count * 6);
+        sort();
+    }
 
-            if (found != null) {
-                float[] all = new float[found.size() * 6];
+    /** Counts the pieces of every block first, so that all of them fit into one list. */
+    private void sort() {
+        int[] next = null;
 
-                for (int i = 0; i < found.size(); i++) {
-                    System.arraycopy(found.get(i), 0, all, i * 6, 6);
+        for (int pass = 0; pass < 2; pass++) {
+            for (int piece = 0; piece < count; piece++) {
+                int column = Noise.floor((pieces[piece * 6] + pieces[piece * 6 + 2]) / 2);
+                int row = Noise.floor((pieces[piece * 6 + 1] + pieces[piece * 6 + 3]) / 2);
+                int reach = (int) FARTHEST + 1;
+
+                for (int j = Math.floorDiv(row - reach, BLOCK); j <= Math.floorDiv(row + reach, BLOCK); j++) {
+                    for (int i = Math.floorDiv(column - reach, BLOCK); i <= Math.floorDiv(column + reach, BLOCK); i++) {
+                        if (j < 0 || j >= BLOCKS_HIGH) {
+                            continue;
+                        }
+
+                        int block = j * BLOCKS_WIDE + Math.floorMod(i, BLOCKS_WIDE);
+
+                        if (pass == 0) {
+                            starts[block + 1]++;
+                        } else {
+                            close[next[block]++] = piece;
+                        }
+                    }
+                }
+            }
+
+            if (pass == 0) {
+                for (int block = 0; block < starts.length - 1; block++) {
+                    starts[block + 1] += starts[block];
                 }
 
-                pieces[cell] = all;
+                close = new int[starts[starts.length - 1]];
+                next = starts.clone();
             }
         }
     }
@@ -287,66 +320,62 @@ public final class Drainage {
         return new double[] {x, z};
     }
 
-    private static void add(List<List<float[]>> near, double x1, double z1, double x2, double z2, double flow1, double flow2) {
-        int reach = (int) FARTHEST + 1;
-        int column = Noise.floor((x1 + x2) / 2);
-        int row = Noise.floor((z1 + z2) / 2);
-
-        for (int j = -reach; j <= reach; j++) {
-            for (int i = -reach; i <= reach; i++) {
-                if (row + j < 0 || row + j >= HEIGHT) {
-                    continue;
-                }
-
-                int wrapped = Math.floorMod(column + i, WIDTH);
-                int shift = wrapped - (column + i);
-                int cell = (row + j) * WIDTH + wrapped;
-
-                if (near.get(cell) == null) {
-                    near.set(cell, new ArrayList<>());
-                }
-
-                near.get(cell).add(new float[] {(float) (x1 + shift), (float) z1, (float) (x2 + shift), (float) z2, (float) flow1,
-                        (float) flow2});
-            }
+    private void add(double x1, double z1, double x2, double z2, double flow1, double flow2) {
+        if (count * 6 == pieces.length) {
+            pieces = Arrays.copyOf(pieces, pieces.length * 2);
         }
+
+        int start = count++ * 6;
+        pieces[start] = (float) x1;
+        pieces[start + 1] = (float) z1;
+        pieces[start + 2] = (float) x2;
+        pieces[start + 3] = (float) z2;
+        pieces[start + 4] = (float) flow1;
+        pieces[start + 5] = (float) flow2;
     }
 
     /** @param spacing how many cells of usual runoff make a river */
     void nearest(double x, double z, double spacing, double[] result) {
         int column = Math.min(WIDTH - 1, Noise.floor(x));
         int row = Math.min(HEIGHT - 1, Noise.floor(z));
-        float[] close = pieces[row * WIDTH + column];
+        int block = row / BLOCK * BLOCKS_WIDE + column / BLOCK;
         double best = FARTHEST;
         double size = 1;
 
-        if (close != null) {
-            for (int i = 0; i < close.length; i += 6) {
-                double dx = close[i + 2] - close[i];
-                double dz = close[i + 3] - close[i + 1];
-                double length = dx * dx + dz * dz;
-                double part = length == 0 ? 0 : Noise.clamp(((x - close[i]) * dx + (z - close[i + 1]) * dz) / length, 0, 1);
-                double water = Noise.lerp(part, close[i + 4], close[i + 5]) / spacing;
+        for (int index = starts[block]; index < starts[block + 1]; index++) {
+            int i = close[index] * 6;
+            double startX = pieces[i];
 
-                if (water < 1) {
-                    // Smaller streams fade out instead of ending at once.
-                    if (water < 0.7) {
-                        continue;
-                    }
-                }
+            // Seen from the other end of the map.
+            if (startX - x > WIDTH / 2.0) {
+                startX -= WIDTH;
+            } else if (x - startX > WIDTH / 2.0) {
+                startX += WIDTH;
+            }
 
-                double awayX = x - close[i] - part * dx;
-                double awayZ = z - close[i + 1] - part * dz;
-                double distance = Math.sqrt(awayX * awayX + awayZ * awayZ);
+            double startZ = pieces[i + 1];
+            double dx = pieces[i + 2] - pieces[i];
+            double dz = pieces[i + 3] - pieces[i + 1];
+            double length = dx * dx + dz * dz;
+            double part = length == 0 ? 0 : Noise.clamp(((x - startX) * dx + (z - startZ) * dz) / length, 0, 1);
+            double water = Noise.lerp(part, pieces[i + 4], pieces[i + 5]) / spacing;
 
-                if (water < 1) {
-                    distance += (1 - water) / 0.3 * FARTHEST;
-                }
+            if (water < 0.7) {
+                continue;
+            }
 
-                if (distance < best) {
-                    best = distance;
-                    size = water;
-                }
+            double awayX = x - startX - part * dx;
+            double awayZ = z - startZ - part * dz;
+            double distance = Math.sqrt(awayX * awayX + awayZ * awayZ);
+
+            // Smaller streams fade out instead of ending at once.
+            if (water < 1) {
+                distance += (1 - water) / 0.3 * FARTHEST;
+            }
+
+            if (distance < best) {
+                best = distance;
+                size = water;
             }
         }
 
