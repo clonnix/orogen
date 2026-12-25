@@ -349,7 +349,7 @@ public final class Drainage {
 
             // Water joins at a sharp angle, coming from upstream.
             double angle = StrictMath.atan2(alongZ, alongX) + side * (2.1 - 0.7 * random.nextDouble());
-            creek(random, x, z, angle, 4 + random.nextInt(6), 0.17 + 0.2 * random.nextDouble(), river, middle, land, mountains, true);
+            creek(random, x, z, angle, 4 + random.nextInt(6), 0.24 + 0.2 * random.nextDouble(), river, middle, land, mountains, true);
         }
     }
 
@@ -379,8 +379,8 @@ public final class Drainage {
 
             hasCreek[cell] = true;
             own = cell;
-            double before = size * (1 - 0.65 * i / steps);
-            double after = size * (1 - 0.65 * (i + 1) / steps);
+            double before = size * (1 - 0.45 * i / steps);
+            double after = size * (1 - 0.45 * (i + 1) / steps);
             add(x, z, nextX, nextZ, -before, -after, river);
 
             if (canBranch && i > 0 && random.nextDouble() < 0.4) {
