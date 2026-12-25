@@ -25,6 +25,9 @@ public final class Drainage {
     /** Smaller rivers than this are never needed, whatever the settings are. In cells of usual runoff. */
     private static final double SMALLEST = 5;
 
+    /** In cells. */
+    private static final int SMALLEST_SEA = 60;
+
     /** The cell that water flows to, or -1 in the open sea. */
     final int[] down = new int[CELLS];
     /** All water that comes through, in cells of usual runoff. */
@@ -42,7 +45,8 @@ public final class Drainage {
         }
     }
 
-    Drainage(boolean[] land, double[] height, double[] toCoast, double[] mountains, Climate climate, Noise noise) {
+    Drainage(boolean[] dry, double[] height, double[] toCoast, double[] mountains, Climate climate, Noise noise) {
+        boolean[] land = withoutPuddles(dry);
         double[] ground = new double[CELLS];
 
         for (int cell = 0; cell < CELLS; cell++) {
@@ -83,6 +87,40 @@ public final class Drainage {
         }
 
         draw(noise);
+    }
+
+    /** Tiny seas inside of a continent overflow, so rivers must not end there. */
+    private static boolean[] withoutPuddles(boolean[] dry) {
+        boolean[] land = dry.clone();
+        boolean[] seen = new boolean[CELLS];
+        int[] found = new int[CELLS];
+
+        for (int start = 0; start < CELLS; start++) {
+            if (dry[start] || seen[start]) {
+                continue;
+            }
+
+            int count = 1;
+            found[0] = start;
+            seen[start] = true;
+
+            for (int next = 0; next < count; next++) {
+                for (int i = 0; i < 9; i++) {
+                    int other = neighbor(found[next], i);
+
+                    if (other >= 0 && !dry[other] && !seen[other]) {
+                        seen[other] = true;
+                        found[count++] = other;
+                    }
+                }
+            }
+
+            for (int i = 0; count < SMALLEST_SEA && i < count; i++) {
+                land[found[i]] = true;
+            }
+        }
+
+        return land;
     }
 
     /** Climbs up from the sea, always at the lowest place first. Hollows fill up until they overflow. */
