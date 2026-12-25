@@ -1,0 +1,528 @@
+package io.github.clonnix.orogen.terrain;
+
+import static io.github.clonnix.orogen.terrain.Noise.clamp;
+import static io.github.clonnix.orogen.terrain.Noise.lerp;
+import static io.github.clonnix.orogen.terrain.Noise.smoothstep;
+
+/**
+ * Works out the ground of a whole world. The height, the rivers and the biomes all come from the same calculation, so a river
+ * biome always has water in it and an ocean biome is never dry. Streams Reflowing depends on that to find where water ends.
+ */
+public final class Terrain {
+    public static final int SEA_LEVEL = 63;
+
+    /**
+     * How far away the heights are that the slope is measured with. Closer by, the direction would turn around so fast on a
+     * ridge that the gullies on both sides would meet in a wall.
+     */
+    private static final double SLOPE_DISTANCE = 22;
+
+    /** The highest that ground can get stays this far below the world's top, so there is always sky and room for trees. */
+    private static final int ROOM_ABOVE = 40;
+
+    private final Noise warpX;
+    private final Noise warpZ;
+    private final Noise continents;
+    private final Noise coasts;
+    private final Noise cliffs;
+    private final Noise islands;
+    private final Noise ranges;
+    private final Noise rangeGaps;
+    private final Noise peaks;
+    private final Noise crests;
+    private final Noise hills;
+    private final Noise hilliness;
+    private final Noise bumps;
+    private final Noise plateaus;
+    private final Noise rivers;
+    private final Noise valleyStyles;
+    private final Noise lakes;
+    private final Noise towers;
+    private final Noise towerRegions;
+    private final Noise riverBends;
+    private final Noise riverWidths;
+    private final Noise seafloor;
+    private final Noise temperatures;
+    private final Noise humidities;
+    private final Noise climateEdges;
+    private final Noise variants;
+    private final Erosion erosion;
+    /** Bigger gullies, for maps on which the simulation would take too long. */
+    private final Erosion roughErosion;
+    private final Landscape landscape;
+
+    private final double scale;
+    private final double continentSize;
+    private final double landShift;
+    private final double coastDetail;
+    private final double cliffAmount;
+    private final double islandAmount;
+    private final double oceanDepth;
+    private final double plainsAmount;
+    private final double hillHeight;
+    private final double landRise;
+    private final double plateauAmount;
+    private final double mountainAmount;
+    private final double mountainHeight;
+    private final double rangeSpacing;
+    private final double peakSize;
+    private final double steepness;
+    private final double erosionStrength;
+    private final double riverSpacing;
+    private final double riverWidth;
+    private final double riverDepth;
+    private final double valleyWidth;
+    private final double sideValleyDepth;
+    private final double lakeAmount;
+    private final double towerAmount;
+    private final double climateSize;
+    private final double temperatureShift;
+    private final double humidityShift;
+    private final double snowLine;
+    private final double highest;
+
+    /** Minecraft asks for the same place many times: once for the height, and once for every number of the biome. */
+    private final ThreadLocal<Remembered> remembered = ThreadLocal.withInitial(Remembered::new);
+
+    public Terrain(long seed, TerrainSettings settings) {
+        warpX = new Noise(seed, 1);
+        warpZ = new Noise(seed, 2);
+        // Not shifted, so that worlds with enough land have some of it at the spawn.
+        continents = new Noise(seed, 3, false);
+        coasts = new Noise(seed, 4);
+        cliffs = new Noise(seed, 5);
+        islands = new Noise(seed, 6);
+        ranges = new Noise(seed, 7);
+        rangeGaps = new Noise(seed, 8);
+        peaks = new Noise(seed, 9);
+        crests = new Noise(seed, 23);
+        hills = new Noise(seed, 10);
+        hilliness = new Noise(seed, 11);
+        bumps = new Noise(seed, 12);
+        plateaus = new Noise(seed, 13);
+        rivers = new Noise(seed, 14);
+        valleyStyles = new Noise(seed, 25);
+        lakes = new Noise(seed, 26);
+        towers = new Noise(seed, 27);
+        towerRegions = new Noise(seed, 28);
+        riverBends = new Noise(seed, 21);
+        riverWidths = new Noise(seed, 15);
+        seafloor = new Noise(seed, 16);
+        temperatures = new Noise(seed, 17);
+        humidities = new Noise(seed, 18);
+        climateEdges = new Noise(seed, 22);
+        variants = new Noise(seed, 19);
+
+        scale = settings.get(Setting.TERRAIN_SCALE);
+        continentSize = settings.get(Setting.CONTINENT_SIZE);
+        landShift = (settings.get(Setting.LAND_AMOUNT) - 0.5) * 1.15;
+        coastDetail = settings.get(Setting.COAST_DETAIL);
+        cliffAmount = settings.get(Setting.CLIFF_COASTS);
+        islandAmount = settings.get(Setting.ISLANDS);
+        oceanDepth = settings.get(Setting.OCEAN_DEPTH);
+        plainsAmount = settings.get(Setting.PLAINS_AMOUNT);
+        hillHeight = settings.get(Setting.HILL_HEIGHT);
+        landRise = settings.get(Setting.LAND_RISE);
+        plateauAmount = settings.get(Setting.PLATEAUS);
+        mountainAmount = settings.get(Setting.MOUNTAIN_AMOUNT);
+        mountainHeight = settings.get(Setting.MOUNTAIN_HEIGHT);
+        rangeSpacing = settings.get(Setting.RANGE_SPACING) * scale;
+        peakSize = settings.get(Setting.PEAK_SIZE) * scale;
+        steepness = settings.get(Setting.STEEPNESS);
+        erosionStrength = settings.get(Setting.EROSION_STRENGTH);
+        riverSpacing = settings.get(Setting.RIVER_SPACING) * scale;
+        riverWidth = settings.get(Setting.RIVER_WIDTH);
+        riverDepth = settings.get(Setting.RIVER_DEPTH);
+        valleyWidth = settings.get(Setting.VALLEY_WIDTH);
+        sideValleyDepth = settings.get(Setting.SIDE_VALLEYS);
+        lakeAmount = settings.get(Setting.LAKES);
+        towerAmount = settings.get(Setting.ROCK_TOWERS);
+        climateSize = settings.get(Setting.CLIMATE_SIZE);
+        temperatureShift = settings.get(Setting.TEMPERATURE);
+        humidityShift = settings.get(Setting.HUMIDITY);
+        snowLine = settings.get(Setting.SNOW_LINE);
+        highest = settings.worldTop() - ROOM_ABOVE;
+
+        double gullyWidth = settings.get(Setting.GULLY_WIDTH) * scale;
+        int layers = (int) settings.get(Setting.EROSION_DETAIL);
+        // The simulation already made the large valleys. These only add what is too small for it.
+        erosion = new Erosion(new Noise(seed, 20), 0.5 * erosionStrength, gullyWidth, layers);
+        roughErosion = new Erosion(new Noise(seed, 20), 1, 340 * scale, 5);
+        landscape = new Landscape(this::landWithoutWater, new Noise(seed, 24), 0.52 + 0.66 * steepness);
+    }
+
+    private double raised(double x, double z, boolean simulated) {
+        return simulated ? landscape.height(x, z) : shape(x, z).height;
+    }
+
+    /** Close to the sea and to large rivers the ground stays as it was, so that banks and beaches keep their shape. */
+    private double shaped(double x, double z, Shape here) {
+        double free = smoothstep(riverWidth * 1.3, riverWidth * 1.3 + 40, here.riverDistance) * smoothstep(0, 0.04, here.inland);
+        double shaped = SEA_LEVEL + Math.max(1, landscape.height(x, z));
+        // Plains are meant for building, so they only get a hint of it.
+        double hilly = 0.12 + 0.88 * smoothstep(28, 85, here.height - SEA_LEVEL);
+        return lerp(free * sideValleyDepth * hilly, here.height, shaped);
+    }
+
+    private void landWithoutWater(double x, double z, double[] result) {
+        Shape shape = shape(x, z);
+        boolean end = shape.inland <= 0 || shape.riverDistance < riverWidth * 1.3 + 4;
+        result[0] = Math.max(0, shape.height - SEA_LEVEL);
+        result[1] = end ? 1 : 0;
+        result[2] = result[0] * 1.7 + 12;
+    }
+
+    /** What the big shapes are like at one place, before water cuts into them. */
+    private static final class Shape {
+        double height;
+        double inland;
+        double mountain;
+        double peak;
+        double riverDistance;
+        double valley;
+        double coast;
+        double island;
+    }
+
+    private static final class Remembered {
+        static final int SIZE = 2048;
+
+        final long[] places = new long[SIZE];
+        final Ground[] grounds = new Ground[SIZE];
+    }
+
+    /** The same as {@link #at}, but quick when it was asked not long ago. The result must not be changed. */
+    public Ground block(int x, int z) {
+        Remembered memory = remembered.get();
+        long place = (long) x << 32 | z & 0xFFFFFFFFL;
+        int slot = Noise.hash(0, x, z) & Remembered.SIZE - 1;
+
+        if (memory.grounds[slot] == null || memory.places[slot] != place) {
+            memory.grounds[slot] = at(x, z);
+            memory.places[slot] = place;
+        }
+
+        return memory.grounds[slot];
+    }
+
+    /** How steep the finished ground is, gullies included. Measured between the places that Minecraft builds the ground from. */
+    public double steepness(int x, int z) {
+        int west = x >> 2 << 2;
+        int north = z >> 2 << 2;
+        double northWest = block(west, north).height;
+        double northEast = block(west + 4, north).height;
+        double southWest = block(west, north + 4).height;
+        double southEast = block(west + 4, north + 4).height;
+        double slopeX = (northEast + southEast - northWest - southWest) / 8;
+        double slopeZ = (southWest + southEast - northWest - northEast) / 8;
+        return Math.sqrt(slopeX * slopeX + slopeZ * slopeZ);
+    }
+
+    public Ground at(double x, double z) {
+        return at(x, z, sideValleyDepth > 0);
+    }
+
+    /** Has the same coasts, rivers and mountains as {@link #at}, but not the same valleys. Meant for maps of large areas. */
+    public Ground roughly(double x, double z) {
+        return at(x, z, false);
+    }
+
+    private Ground at(double x, double z, boolean shapedByWater) {
+        Shape here = shape(x, z);
+        double height = here.height;
+        double land = here.coast * here.valley;
+        boolean simulated = shapedByWater && here.inland > 0;
+        double distance = simulated ? Landscape.CELL * 0.75 : SLOPE_DISTANCE;
+        double slopeX = (raised(x + distance, z, simulated) - raised(x - distance, z, simulated)) / (2 * distance);
+        double slopeZ = (raised(x, z + distance, simulated) - raised(x, z - distance, simulated)) / (2 * distance);
+
+        if (simulated) {
+            height = shaped(x, z, here);
+        }
+
+        double slope = Math.sqrt(slopeX * slopeX + slopeZ * slopeZ);
+
+        if (land > 0 && erosionStrength > 0) {
+            // Low hills only get shallow gullies, or they would look like crumpled paper.
+            double relief = clamp((height - SEA_LEVEL) / 70, 0, 1);
+            Erosion gullies = simulated ? erosion : roughErosion;
+            height += gullies.at(x, z, slopeX, slopeZ, here.peak) * land * relief;
+        }
+
+        height = addTowers(x, z, addLake(x, z, height, here), here);
+        height = limit(height);
+        Ground ground = new Ground();
+        ground.inland = here.inland;
+        ground.mountain = here.mountain;
+        ground.riverDistance = here.riverDistance;
+        ground.steepness = slope;
+        ground.height = carveRiver(x, z, height, here, ground);
+        addClimate(x, z, ground, here);
+        return ground;
+    }
+
+    /** Lakes fill low land up to the height of the sea. Hills that were there become islands. */
+    private double addLake(double x, double z, double height, Shape shape) {
+        if (lakeAmount == 0 || shape.inland < 0.07 || height > SEA_LEVEL + 45) {
+            return height;
+        }
+
+        double size = 1100 * scale;
+        double place = lakes.layered(x / size, z / size, 4, 0.42);
+        double start = 0.62 - 0.42 * lakeAmount;
+        double inside = smoothstep(start, start + 0.16, place) * smoothstep(0.07, 0.12, shape.inland)
+                * smoothstep(0.4, 0.15, shape.mountain) * smoothstep(SEA_LEVEL + 45, SEA_LEVEL + 22, height);
+        double bed = SEA_LEVEL - 9 + 0.35 * (height - SEA_LEVEL - 14);
+        return lerp(inside, height, Math.min(height, bed));
+    }
+
+    /** Groups of steep, green-topped rocks in shallow sea and on low land, like Ha Long Bay in Vietnam. */
+    private double addTowers(double x, double z, double height, Shape shape) {
+        if (towerAmount == 0 || shape.inland < -0.17 || shape.riverDistance < 45) {
+            return height;
+        }
+
+        double region = towerRegions.layered(x / 1500, z / 1500, 2, 0.4);
+        double here = smoothstep(0.62 - 0.45 * towerAmount, 0.74 - 0.45 * towerAmount, region)
+                * smoothstep(-0.17, -0.1, shape.inland) * smoothstep(0.3, 0.12, shape.inland)
+                * smoothstep(0.3, 0.1, shape.mountain);
+
+        if (here == 0) {
+            return height;
+        }
+
+        double rock = towers.layered(x / 95, z / 95, 3, 0.4);
+        double tall = 45 + 45 * towers.layered(x / 260 + 31.7, z / 260 - 12.9, 2, 0.5);
+        double tower = smoothstep(0.2, 0.36, rock) * (0.8 + 0.2 * smoothstep(0.36, 0.6, rock));
+        return height + tower * here * (tall + Math.max(0, SEA_LEVEL - height));
+    }
+
+    /** Presses everything that would poke out of the world together near the top, so that no peak is cut off flat. */
+    private double limit(double height) {
+        double soft = highest - 0.25 * (highest - SEA_LEVEL);
+
+        if (height <= soft) {
+            return Math.max(height, WorldHeight.BOTTOM + 14);
+        }
+
+        double room = highest - soft;
+        return soft + room * (1 - Math.exp(-(height - soft) / room));
+    }
+
+    private Shape shape(double x, double z) {
+        Shape shape = new Shape();
+        double warp = 90 * scale;
+        double frequency = 1 / (620 * scale);
+        double wx = x + warpX.layered(x * frequency, z * frequency, 2, 0.45) * warp;
+        double wz = z + warpZ.layered(x * frequency, z * frequency, 2, 0.45) * warp;
+
+        double inland = continents.layered(wx / continentSize, wz / continentSize, 4, 0.42) * 1.5 + landShift;
+        inland += coasts.layered(wx / 460, wz / 460, 4, 0.55) * 0.3 * coastDetail * smoothstep(0.35, 0.1, Math.abs(inland));
+        shape.island = 0;
+
+        if (islandAmount > 0 && inland < -0.02) {
+            double island = islands.layered(wx / 520, wz / 520, 4, 0.5);
+            double raised = smoothstep(0.62 - 0.45 * islandAmount, 0.95 - 0.35 * islandAmount, island) * 0.75;
+            raised *= smoothstep(-0.02, -0.16, inland);
+            shape.island = raised;
+            inland = Math.min(inland + raised, Math.max(inland, 0.22));
+        }
+
+        shape.inland = inland;
+
+        // A low number lets hills go down into the sea steeply.
+        double cliff = smoothstep(0.55 - cliffAmount, 0.85 - cliffAmount, cliffs.layered(wx / 800, wz / 800, 2, 0.5) * 0.9 + 0.3);
+        double coastWidth = lerp(cliff, 0.13, 0.025);
+        shape.coast = smoothstep(0, coastWidth, inland);
+
+        if (inland <= 0) {
+            shape.height = SEA_LEVEL - 1.5 - depth(wx, wz, -inland, cliff);
+            shape.riverDistance = Double.MAX_VALUE;
+            shape.valley = 1;
+            return shape;
+        }
+
+        // Mountain ranges follow lines, like where two plates of the earth meet, instead of being round blobs.
+        double line = 1.1 - rounded(ranges.layered(wx / rangeSpacing, wz / rangeSpacing, 2, 0.35)) * 2.4;
+        double gaps = rangeGaps.layered(wx / (rangeSpacing * 1.3), wz / (rangeSpacing * 1.3), 2, 0.5);
+        double start = 1.12 - 1.05 * mountainAmount;
+        double mountain = mountainAmount == 0 ? 0 : smoothstep(start - 0.42, start + 0.34, line + gaps * 0.75);
+        mountain *= smoothstep(0.015, 0.2, inland);
+        shape.mountain = mountain;
+
+        // Sharp crests that branch, mixed with round tops. The steeper the player wants it, the more crests.
+        double round = peaks.layered(wx / peakSize, wz / peakSize, 3, 0.34) * 1.35;
+        double crest = 1.15 - rounded(crests.layered(wx / (peakSize * 1.25), wz / (peakSize * 1.25), 3, 0.3)) * 3.1;
+        double sharp = 0.35 + 0.6 * steepness;
+        double peak = lerp(sharp, round, crest * 0.75);
+        shape.peak = clamp(peak * 0.5, -0.5, 0.5);
+        double envelope = Math.pow(mountain, 1.25);
+        double summit = 0.3 + 0.7 * Math.pow(clamp(0.5 + peak * 0.62, 0, 1.3), 1 + steepness);
+        double mountains = mountainHeight * envelope * summit;
+
+        double rough = hilliness.layered(wx / (1300 * scale), wz / (1300 * scale), 2, 0.5) * 1.3 + 0.5;
+        rough = smoothstep(plainsAmount - 0.3, plainsAmount + 0.45, rough);
+        double hill = (hills.layered(wx / (380 * scale), wz / (380 * scale), 2, 0.35) * 0.75 + 0.42) * hillHeight;
+        double bump = bumps.layered(wx / (170 * scale), wz / (170 * scale), 2, 0.4) * 3.2;
+        double rise = landRise * smoothstep(0, 0.6, inland);
+        double low = 3 + rise + Math.max(0, hill) * rough + bump * (0.5 + 0.5 * rough);
+
+        if (plateauAmount > 0) {
+            double flat = plateaus.layered(wx / (900 * scale), wz / (900 * scale), 3, 0.4);
+            low += 34 * smoothstep(0.75 - 0.6 * plateauAmount, 0.84 - 0.6 * plateauAmount, flat) * smoothstep(0.08, 0.2, inland);
+        }
+
+        double above = low + mountains;
+
+        double distance = riverWidth > 0 ? riverDistance(wx, wz) : Double.MAX_VALUE;
+        shape.riverDistance = distance;
+        shape.valley = 1;
+
+        if (riverWidth > 0) {
+            shape.valley = valley(wx, wz, distance, above, mountain);
+        }
+        shape.height = SEA_LEVEL + 0.6 + (1.8 * Math.min(1, shape.coast * 1.6)) + (above - 1.5) * shape.valley * shape.coast;
+        return shape;
+    }
+
+    /**
+     * Like {@link Math#abs}, but without the sharp corner at 0. Along such a corner the slope would turn around at once, and
+     * the gullies on both sides would not fit together.
+     */
+    private static double rounded(double value) {
+        return Math.sqrt(value * value + 0.0081);
+    }
+
+    private double depth(double x, double z, double out, double cliff) {
+        double shelf = 13 * smoothstep(0, lerp(cliff, 0.1, 0.03), out);
+        double deep = (oceanDepth - 13) * smoothstep(0.1, 0.34, out);
+        double uneven = seafloor.layered(x / 260, z / 260, 4, 0.5) * (3 + 0.28 * deep);
+        return Math.max(0, shelf + deep + uneven * smoothstep(0.02, 0.12, out));
+    }
+
+    /**
+     * How much of the ground's height is left at some distance from a river, from 0 to 1. Valleys look different per region:
+     * wide with gentle sides, U-shaped like glaciers leave them, or a canyon through flat land.
+     */
+    private double valley(double x, double z, double distance, double above, double mountain) {
+        double style = valleyStyles.layered(x / (2300 * scale), z / (2300 * scale), 2, 0.4);
+        double canyon = smoothstep(0.22, 0.34, style) * smoothstep(0.35, 0.1, mountain);
+        double glacial = smoothstep(-0.1, -0.24, style);
+
+        // High ground needs a wide valley. Otherwise, rivers would run through impossible canyons.
+        double width = (55 + 0.95 * above) * valleyWidth * Math.sqrt(scale) * lerp(canyon, 1, 0.45);
+        double floor = (riverWidth * 1.6 + 6) * lerp(glacial, lerp(canyon, 1, 0.7), 2.4);
+        double side = Math.max(0, distance - floor) / width;
+        double gentle = 1 - Math.exp(-side * (0.35 + side));
+        double round = 1 - Math.exp(-2.2 * side * side);
+        return lerp(glacial, gentle, round);
+    }
+
+    /** Rivers follow the line where a noise is 0. Dividing by how fast the noise changes turns it into a distance in blocks. */
+    private double riverDistance(double x, double z) {
+        // Bends of a few hundred blocks, so that rivers do not run through the land like a road.
+        double bendX = riverBends.layered(x / 330, z / 330, 2, 0.4) * 75;
+        double bendZ = riverBends.layered(x / 330 + 91.7, z / 330 - 47.3, 2, 0.4) * 75;
+        x += bendX;
+        z += bendZ;
+        double value = riverNoise(x, z);
+
+        double changeX = (riverNoise(x + 8, z) - value) / 8;
+        double changeZ = (riverNoise(x, z + 8) - value) / 8;
+        double change = Math.sqrt(changeX * changeX + changeZ * changeZ);
+        double flatness = change * riverSpacing;
+        // Where the noise barely crosses 0, the river would be a small circle. Those are pushed away until they disappear.
+        return Math.abs(value) / Math.max(change, 0.35 / riverSpacing) + 60 * smoothstep(0.45, 0.2, flatness);
+    }
+
+    private double riverNoise(double x, double z) {
+        return rivers.layered(x / riverSpacing, z / riverSpacing, 3, 0.3);
+    }
+
+    private double carveRiver(double x, double z, double height, Shape shape, Ground ground) {
+        if (shape.inland <= 0 || shape.riverDistance > 400) {
+            return height;
+        }
+
+        // Rivers get wider on their way to the sea.
+        double width = riverWidth * (0.8 + 0.35 * riverWidths.layered(x / 500, z / 500, 2, 0.5) + 0.7 * smoothstep(0.3, 0, shape.inland));
+        double bank = width + 7;
+
+        if (shape.riverDistance >= bank) {
+            return height;
+        }
+
+        double middle = clamp(shape.riverDistance / width, 0, 1);
+        double bed = SEA_LEVEL - 1 - riverDepth * (1 - middle * middle);
+        double carved = lerp(smoothstep(width * 0.9, bank, shape.riverDistance), bed, height);
+        ground.river = carved < SEA_LEVEL;
+        return Math.min(height, carved);
+    }
+
+    private void addClimate(double x, double z, Ground ground, Shape shape) {
+        double height = ground.height;
+        double temperature = temperatures.layered(x / climateSize, z / climateSize, 3, 0.35) * 1.5 + temperatureShift;
+        double humidity = humidities.layered(x / (climateSize * 0.8), z / (climateSize * 0.8), 3, 0.38) * 1.5 + humidityShift;
+        // Ragged borders between biomes, instead of smooth curves.
+        temperature += climateEdges.layered(x / 140, z / 140, 3, 0.55) * 0.12;
+        humidity += climateEdges.layered(x / 140 + 57.1, z / 140 + 13.9, 3, 0.55) * 0.12;
+        boolean water = height < SEA_LEVEL;
+
+        // It gets colder on the way up, and hot places have snow only much higher up than cold ones.
+        double coldStart = Math.min(130, snowLine * 0.6);
+        double cooling = Math.max(0, height - coldStart) / (snowLine - coldStart);
+        temperature = clamp(temperature, -1, 1) - 0.4 * cooling;
+        ground.temperature = clamp(temperature, -1, 1);
+        ground.humidity = clamp(humidity, -1, 1);
+
+        double variant = variants.layered(x / 700, z / 700, 2, 0.5) > 0 ? 1 : -1;
+        double inlandness = shape.inland <= 0 ? 0 : clamp(-0.1 + shape.inland * 0.9, -0.1, 0.9);
+
+        if (shape.inland <= 0 && water) {
+            ground.river = false;
+            boolean lonely = shape.island == 0 && -shape.inland > 0.2;
+            ground.continentalness = lonely && SEA_LEVEL - height > 28 ? clamp(-0.4 + shape.inland, -1, -0.5) : -0.3;
+            ground.erosion = 0;
+            ground.weirdness = 0.3 * variant;
+            return;
+        }
+
+        if (water) {
+            // Exactly these numbers mean "river" everywhere in the normal biome layout.
+            ground.river = true;
+            ground.continentalness = inlandness;
+            ground.erosion = 0;
+            ground.weirdness = 0;
+            return;
+        }
+
+        boolean seaside = shape.inland < 0.045 && shape.coast < 0.999;
+
+        if (seaside && height < SEA_LEVEL + 5) {
+            ground.continentalness = -0.15;
+            ground.erosion = ground.steepness > 0.6 ? -0.5 : 0.2;
+            ground.weirdness = 0.15 * variant;
+            return;
+        }
+
+        ground.continentalness = inlandness;
+        double snowiness = smoothstep(0.62, 0.8, cooling - Math.max(0, clamp(temperature + 0.4 * cooling, -1, 1)) * 0.5);
+
+        if (snowiness > 0.5) {
+            boolean top = cooling > 1.15 || ground.steepness > 0.95 && cooling > 0.85;
+            ground.erosion = -0.9;
+            ground.weirdness = (top ? 0.667 : 0.48) * variant;
+        } else if (cooling > 0.35) {
+            // Forested slopes and high meadows.
+            ground.erosion = ground.steepness > 0.75 ? 0.5 : -0.3;
+            ground.weirdness = 0.48 * variant;
+        } else if (height < SEA_LEVEL + 5 && ground.steepness < 0.06 && humidity > 0.12 && shape.inland > 0.08) {
+            ground.erosion = 0.7;
+            ground.weirdness = 0.15 * variant;
+        } else {
+            // Both 0.4 and 0.1 give the same biomes, but the spawn is only looked for where it is 0.1.
+            ground.erosion = ground.steepness > 0.8 ? 0.5 : ground.steepness > 0.25 ? 0.4 : 0.1;
+            ground.weirdness = 0.33 * variant;
+        }
+    }
+}

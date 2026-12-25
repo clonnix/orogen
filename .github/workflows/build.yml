@@ -1,0 +1,134 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build and test
+        # Maven Central sometimes turns busy runners away for a minute, so a failed download gets a second try.
+        run: ./gradlew build || (sleep 60 && ./gradlew build)
+
+      - name: Upload the mod
+        uses: actions/upload-artifact@v7
+        with:
+          name: orogen-neoforge
+          path: build/mods/*.jar
+          if-no-files-found: error
+
+  smoke-test:
+    name: smoke-test (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    needs: build
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: alone
+            mods: ""
+          - name: streams-reflowing
+            mods: streams-reflowing
+          - name: terralith
+            mods: terralith
+          - name: biomes-o-plenty
+            mods: biomes-o-plenty
+
+    env:
+      RUN: neoforge/run/smoketest
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Prepare a virtual screen
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libgl1-mesa-dri imagemagick
+          mkdir -p $RUN
+          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nnarrator:0\nguiScale:2\nrenderDistance:10\nsimulationDistance:5\nsoundCategory_master:0.0\n' > $RUN/options.txt
+
+      - name: Download other mods
+        if: matrix.mods
+        run: python3 .github/scripts/download_mods.py $RUN/mods ${{ matrix.mods }}
+
+      - name: Download libraries
+        run: for i in $(seq 1 5); do ./gradlew :neoforge:smokeTestClasses && break || sleep 60; done
+
+      - name: Play through the mod
+        timeout-minutes: 40
+        run: xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :neoforge:runSmokeTest
+
+      # The game can also stop without an error, for example when its window is closed.
+      - name: Make sure that it got to the end
+        run: |
+          grep "SMOKE TEST: spawn" $RUN/logs/latest.log
+          grep "SMOKE TEST PASSED" $RUN/logs/latest.log
+
+      # Small enough to look at from the log, without downloading anything.
+      - name: Show screenshots
+        if: always()
+        run: |
+          for image in $RUN/smoketest/*.png; do
+            echo "SCREENSHOT $(basename "$image" .png)"
+            convert "$image" -quality 70 jpg:- | base64 -w 4000
+            echo "END"
+          done
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: ${{ env.RUN }}/smoketest/*.png
+
+  # Players get this automatically, so only a build that was played through is released.
+  release:
+    runs-on: ubuntu-latest
+    needs: [build, smoke-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Get the mod
+        uses: actions/download-artifact@v7
+        with:
+          name: orogen-neoforge
+
+      - name: Release it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(ls orogen-neoforge-*.jar)
+          version=$(echo "$file" | sed -E 's/orogen-neoforge-(.*)-mc.*/\1/')
+          gh release create "v$version" "$file" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Orogen $version" --generate-notes --latest

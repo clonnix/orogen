@@ -1,0 +1,8 @@
+{
+  "values": [
+    "orogen:normal",
+    "orogen:tall",
+    "orogen:very_tall",
+    "orogen:extreme"
+  ]
+}

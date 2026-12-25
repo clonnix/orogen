@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:mul",
+  "argument1": 0.15,
+  "argument2": {
+    "type": "minecraft:add",
+    "argument1": "orogen:height",
+    "argument2": {
+      "type": "minecraft:y_clamped_gradient",
+      "from_y": -2032,
+      "to_y": 2032,
+      "from_value": 2032.0,
+      "to_value": -2032.0
+    }
+  }
+}

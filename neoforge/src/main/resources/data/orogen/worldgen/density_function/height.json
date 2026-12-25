@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:flat_cache",
+  "argument": {
+    "type": "minecraft:cache_2d",
+    "argument": {
+      "type": "orogen:terrain",
+      "field": "height",
+      "seed": "orogen:seed"
+    }
+  }
+}

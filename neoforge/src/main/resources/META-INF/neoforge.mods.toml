@@ -1,0 +1,26 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "orogen"
+version = "${version}"
+displayName = "Orogen"
+authors = "clonnix"
+description = '''
+A realistic world type with eroded mountain ranges, wide river valleys and a settings screen with a live map.
+'''
+
+[[dependencies.orogen]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft}]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.orogen]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.1,)"
+ordering = "NONE"
+side = "BOTH"
