@@ -521,7 +521,8 @@ public final class Terrain {
             ground.weirdness = 0.15 * variant;
         } else {
             // Both 0.4 and 0.1 give the same biomes, but the spawn is only looked for where it is 0.1.
-            ground.erosion = ground.steepness > 0.8 ? 0.5 : ground.steepness > 0.25 ? 0.4 : 0.1;
+            boolean goodStart = ground.steepness < 0.25 && height < SEA_LEVEL + 40 && ground.mountain < 0.15;
+            ground.erosion = ground.steepness > 0.8 ? 0.5 : goodStart ? 0.1 : 0.4;
             ground.weirdness = 0.33 * variant;
         }
     }

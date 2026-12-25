@@ -74,7 +74,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq xvfb libgl1-mesa-dri imagemagick
           mkdir -p $RUN
-          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nnarrator:0\nguiScale:2\nrenderDistance:10\nsimulationDistance:5\nsoundCategory_master:0.0\n' > $RUN/options.txt
+          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nnarrator:0\nguiScale:2\ntutorialStep:none\nrenderDistance:10\nsimulationDistance:5\nsoundCategory_master:0.0\n' > $RUN/options.txt
 
       - name: Download other mods
         if: matrix.mods

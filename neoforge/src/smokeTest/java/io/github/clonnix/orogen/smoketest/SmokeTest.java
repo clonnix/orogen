@@ -39,12 +39,14 @@ import java.util.concurrent.CompletableFuture;
 public final class SmokeTest {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String SEED = "20261225";
-    private static final int CHUNKS_AROUND = 5;
+    private static final int CHUNKS_AROUND = 12;
     private static final long LONGEST = 25 * 60_000L;
 
     private final Minecraft minecraft = Minecraft.getInstance();
     private final long start = Util.getMillis();
     private CompletableFuture<Void> check;
+    /** The highest water that is not the sea, or null. */
+    private volatile BlockPos stream;
     private int step;
     private int wait;
 
@@ -155,6 +157,15 @@ public final class SmokeTest {
             }
             case 9 -> {
                 this.save("5-world-behind");
+
+                if (stream != null) {
+                    this.command("tp @a %d %d %d 45 40".formatted(stream.getX() + 22, stream.getY() + 24, stream.getZ() - 22));
+                }
+
+                this.next(400);
+            }
+            case 10 -> {
+                this.save("6-highest-water");
                 LOGGER.info("SMOKE TEST PASSED");
                 Runtime.getRuntime().halt(0);
             }
@@ -171,6 +182,7 @@ public final class SmokeTest {
         int right = 0;
         int trees = 0;
         int highWater = 0;
+        BlockPos highest = null;
 
         for (int chunkX = -CHUNKS_AROUND; chunkX <= CHUNKS_AROUND; chunkX++) {
             for (int chunkZ = -CHUNKS_AROUND; chunkZ <= CHUNKS_AROUND; chunkZ++) {
@@ -196,12 +208,17 @@ public final class SmokeTest {
                         trees += tree ? 1 : 0;
                         double wanted = Math.max(terrain.block(blockX, blockZ).height, Terrain.SEA_LEVEL);
                         right += Math.abs(place.getY() + 1 - wanted) <= 2 ? 1 : 0;
-                        highWater += state.getFluidState().is(FluidTags.WATER) && place.getY() >= Terrain.SEA_LEVEL ? 1 : 0;
+
+                        if (state.getFluidState().is(FluidTags.WATER) && place.getY() >= Terrain.SEA_LEVEL) {
+                            highWater++;
+                            highest = highest == null || place.getY() > highest.getY() ? place.immutable() : highest;
+                        }
                     }
                 }
             }
         }
 
+        stream = highest;
         boolean streams = ModList.get().isLoaded("streamsreflowing");
         LOGGER.info("SMOKE TEST: spawn {}, {} of {} columns as planned, {} with trees, {} with water above the sea, streams {}",
                 spawn.toShortString(), right, columns, trees, highWater, streams);
@@ -209,6 +226,14 @@ public final class SmokeTest {
         // Villages, caves and streams change some of the ground, but never most of it.
         if (right < columns * 0.8) {
             throw new IllegalStateException("The world is not what the terrain said");
+        }
+
+        if (spawn.getY() > Terrain.SEA_LEVEL + 60) {
+            throw new IllegalStateException("The spawn is on a mountain");
+        }
+
+        if (streams && highWater < 100) {
+            throw new IllegalStateException("Streams Reflowing hardly makes any streams here");
         }
 
         if (trees == 0) {
