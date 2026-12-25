@@ -42,9 +42,11 @@ public final class Terrain {
     private final Noise plateaus;
     private final Noise rivers;
     private final Noise valleyStyles;
+    private final Noise faces;
+    private final Noise beds;
+    private final Noise hardRock;
+    private final Noise cliffHeights;
     private final Noise lakes;
-    private final Noise towers;
-    private final Noise towerRegions;
     private final Noise riverBends;
     private final Noise riverWidths;
     private final Noise seafloor;
@@ -56,6 +58,7 @@ public final class Terrain {
     /** Bigger gullies, for maps on which the simulation would take too long. */
     private final Erosion roughErosion;
     private final Landscape landscape;
+    private final Landmarks landmarks;
 
     private final double scale;
     private final double continentSize;
@@ -80,7 +83,7 @@ public final class Terrain {
     private final double valleyWidth;
     private final double sideValleyDepth;
     private final double lakeAmount;
-    private final double towerAmount;
+    private final double ledgeAmount;
     private final double climateSize;
     private final double temperatureShift;
     private final double humidityShift;
@@ -108,9 +111,11 @@ public final class Terrain {
         plateaus = new Noise(seed, 13);
         rivers = new Noise(seed, 14);
         valleyStyles = new Noise(seed, 25);
+        faces = new Noise(seed, 32);
+        beds = new Noise(seed, 29);
+        hardRock = new Noise(seed, 30);
+        cliffHeights = new Noise(seed, 31);
         lakes = new Noise(seed, 26);
-        towers = new Noise(seed, 27);
-        towerRegions = new Noise(seed, 28);
         riverBends = new Noise(seed, 21);
         riverWidths = new Noise(seed, 15);
         seafloor = new Noise(seed, 16);
@@ -141,8 +146,8 @@ public final class Terrain {
         riverDepth = settings.get(Setting.RIVER_DEPTH);
         valleyWidth = settings.get(Setting.VALLEY_WIDTH);
         sideValleyDepth = settings.get(Setting.SIDE_VALLEYS);
+        ledgeAmount = settings.get(Setting.ROCK_LEDGES);
         lakeAmount = settings.get(Setting.LAKES);
-        towerAmount = settings.get(Setting.ROCK_TOWERS);
         climateSize = settings.get(Setting.CLIMATE_SIZE);
         temperatureShift = settings.get(Setting.TEMPERATURE);
         humidityShift = settings.get(Setting.HUMIDITY);
@@ -155,6 +160,7 @@ public final class Terrain {
         erosion = new Erosion(new Noise(seed, 20), 0.5 * erosionStrength, gullyWidth, layers);
         roughErosion = new Erosion(new Noise(seed, 20), 1, 340 * scale, 5);
         landscape = new Landscape(this::landWithoutWater, new Noise(seed, 24), 0.52 + 0.66 * steepness);
+        landmarks = new Landmarks(this, seed, settings);
     }
 
     private double raised(double x, double z, boolean simulated) {
@@ -163,16 +169,17 @@ public final class Terrain {
 
     /** Close to the sea and to large rivers the ground stays as it was, so that banks and beaches keep their shape. */
     private double shaped(double x, double z, Shape here) {
-        double free = smoothstep(riverWidth * 1.3, riverWidth * 1.3 + 40, here.riverDistance) * smoothstep(0, 0.04, here.inland);
+        double free = smoothstep(riverWidth * 1.3, riverWidth * 1.3 + 40, here.riverDistance) * smoothstep(0.004, 0.04, here.inland);
         double shaped = SEA_LEVEL + Math.max(1, landscape.height(x, z));
         // Plains are meant for building, so they only get a hint of it.
-        double hilly = 0.12 + 0.88 * smoothstep(28, 85, here.height - SEA_LEVEL);
+        double hilly = 0.12 + 0.88 * smoothstep(18, 70, here.relief * here.valley);
         return lerp(free * sideValleyDepth * hilly, here.height, shaped);
     }
 
     private void landWithoutWater(double x, double z, double[] result) {
         Shape shape = shape(x, z);
-        boolean end = shape.inland <= 0 || shape.riverDistance < riverWidth * 1.3 + 4;
+        // Water falls over the edge of a cliff, so valleys behind it end at its top.
+        boolean end = shape.inland <= 0.022 * smoothstep(0.3, 0.7, shape.cliff) || shape.riverDistance < riverWidth * 1.3 + 4;
         result[0] = Math.max(0, shape.height - SEA_LEVEL);
         result[1] = end ? 1 : 0;
         result[2] = result[0] * 1.7 + 12;
@@ -188,6 +195,10 @@ public final class Terrain {
         double valley;
         double coast;
         double island;
+        /** Blocks that hills and mountains rise above the land around them. */
+        double relief;
+        /** From 0 at a beach to 1 at a cliff. */
+        double cliff;
     }
 
     private static final class Remembered {
@@ -296,12 +307,12 @@ public final class Terrain {
 
         if (land > 0 && erosionStrength > 0) {
             // Low hills only get shallow gullies, or they would look like crumpled paper.
-            double relief = clamp((height - SEA_LEVEL) / 70, 0, 1);
+            double relief = clamp((height - SEA_LEVEL) / 70, 0, 1) * clamp(0.15 + here.relief / 45, 0, 1);
             Erosion gullies = simulated ? erosion : roughErosion;
             height += gullies.at(x, z, slopeX, slopeZ, here.peak) * land * relief;
         }
 
-        height = addTowers(x, z, addLake(x, z, height, here), here);
+        height = addLake(x, z, addLedges(x, z, height, slope), here);
         height = limit(height);
         Ground ground = new Ground();
         ground.inland = here.inland;
@@ -311,6 +322,70 @@ public final class Terrain {
         ground.height = carveRiver(x, z, height, here, ground);
         addClimate(x, z, ground, here);
         return ground;
+    }
+
+    /**
+     * Steep rock is made of layers. Soft ones crumble into slopes and ledges, hard ones stay as cliffs. The layers lie a bit
+     * tilted, so a ledge can be a way up a mountain.
+     */
+    private double addLedges(double x, double z, double height, double slope) {
+        double rocky = smoothstep(0.5, 0.95, slope) * ledgeAmount;
+
+        if (rocky == 0 || height < SEA_LEVEL + 6) {
+            return height;
+        }
+
+        rocky *= smoothstep(-0.35, 0.25, hardRock.layered(x / 420, z / 420, 2, 0.5));
+        double thickness = 19 + 8 * beds.layered(x / 900 + 3.1, z / 900, 1, 1);
+        double layer = (height + 0.05 * x - 0.035 * z + 9 * beds.layered(x / 110, z / 110, 3, 0.5)) / thickness;
+        int number = Noise.floor(layer);
+        double part = layer - number;
+        // Some layers are much harder than others, so the ledges do not look like stairs.
+        rocky *= 0.3 + 0.7 * ((beds.hash(number, 77) >>> 1) / (double) Integer.MAX_VALUE);
+        double step = 0.2 * part + 0.8 * smoothstep(0.52, 0.94, part);
+        return height + (step - part) * thickness * rocky;
+    }
+
+    Landmarks landmarks() {
+        return landmarks;
+    }
+
+    /** For looking for a coast: below 0 is sea. */
+    double inland(double x, double z) {
+        return shape(x, z).inland;
+    }
+
+    double cliff(double x, double z) {
+        return shape(x, z).cliff;
+    }
+
+    double riverDistanceAt(double x, double z) {
+        return shape(x, z).riverDistance;
+    }
+
+    /**
+     * How many blocks steep ground is moved up or down here. It is different at each height, so cliffs get cracks, bulges and
+     * small overhangs instead of looking like a curtain.
+     */
+    public double roughness(int x, int y, int z) {
+        double steep = steepness(x, z);
+
+        if (steep < 1.1) {
+            return 0;
+        }
+
+        double amount = Math.min(24, (steep - 1.1) * 6.5);
+        return amount * (faces.solid(x / 21.0, y / 15.0, z / 21.0) + 0.5 * faces.solid(x / 9.0, y / 9.0, z / 9.0));
+    }
+
+    /** How far inside of a rock landmark a block is, in blocks. Below 0 is outside. */
+    public double rock(int x, int y, int z) {
+        return landmarks.rock(x, y, z);
+    }
+
+    /** How far inside of a cavern or sea cave a block is, in blocks. Below 0 is outside. */
+    public double hollow(int x, int y, int z) {
+        return landmarks.hollow(x, y, z);
     }
 
     /** Lakes fill low land up to the height of the sea. Hills that were there become islands. */
@@ -326,27 +401,6 @@ public final class Terrain {
                 * smoothstep(0.4, 0.15, shape.mountain) * smoothstep(SEA_LEVEL + 45, SEA_LEVEL + 22, height);
         double bed = SEA_LEVEL - 9 + 0.35 * (height - SEA_LEVEL - 14);
         return lerp(inside, height, Math.min(height, bed));
-    }
-
-    /** Groups of steep, green-topped rocks in shallow sea and on low land, like Ha Long Bay in Vietnam. */
-    private double addTowers(double x, double z, double height, Shape shape) {
-        if (towerAmount == 0 || shape.inland < -0.17 || shape.riverDistance < 45) {
-            return height;
-        }
-
-        double region = towerRegions.layered(x / 1500, z / 1500, 2, 0.4);
-        double here = smoothstep(0.62 - 0.45 * towerAmount, 0.74 - 0.45 * towerAmount, region)
-                * smoothstep(-0.17, -0.1, shape.inland) * smoothstep(0.3, 0.12, shape.inland)
-                * smoothstep(0.3, 0.1, shape.mountain);
-
-        if (here == 0) {
-            return height;
-        }
-
-        double rock = towers.layered(x / 95, z / 95, 3, 0.4);
-        double tall = 45 + 45 * towers.layered(x / 260 + 31.7, z / 260 - 12.9, 2, 0.5);
-        double tower = smoothstep(0.2, 0.36, rock) * (0.8 + 0.2 * smoothstep(0.36, 0.6, rock));
-        return height + tower * here * (tall + Math.max(0, SEA_LEVEL - height));
     }
 
     /** Presses everything that would poke out of the world together near the top, so that no peak is cut off flat. */
@@ -384,7 +438,8 @@ public final class Terrain {
 
         // A low number lets hills go down into the sea steeply.
         double cliff = smoothstep(0.55 - cliffAmount, 0.85 - cliffAmount, cliffs.layered(wx / 800, wz / 800, 2, 0.5) * 0.9 + 0.3);
-        double coastWidth = lerp(cliff, 0.13, 0.025);
+        shape.cliff = cliff;
+        double coastWidth = lerp(cliff, 0.13, 0.009);
         shape.coast = smoothstep(0, coastWidth, inland);
 
         if (inland <= 0) {
@@ -422,6 +477,14 @@ public final class Terrain {
         if (plateauAmount > 0) {
             double flat = plateaus.layered(wx / (900 * scale), wz / (900 * scale), 3, 0.4);
             low += 34 * smoothstep(0.75 - 0.6 * plateauAmount, 0.84 - 0.6 * plateauAmount, flat) * smoothstep(0.08, 0.2, inland);
+        }
+
+        shape.relief = low - 3 - rise + mountains;
+
+        if (cliff > 0) {
+            // High land right behind the sea. Rivers still cut down through it.
+            double top = 34 + 34 * cliffHeights.layered(wx / 700, wz / 700, 2, 0.5) + 14 * steepness;
+            low += Math.max(12, top) * cliff * smoothstep(0.5, 0.1, inland);
         }
 
         double above = low + mountains;

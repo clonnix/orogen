@@ -161,6 +161,7 @@ final class Landscape {
         float[] wanted = new float[cells];
         float[] limit = new float[cells];
         float[] uneven = new float[cells];
+        float[] hard = new float[cells];
         boolean[] outlet = new boolean[cells];
         double[] result = new double[3];
 
@@ -175,6 +176,7 @@ final class Landscape {
                 // Rock is not equally hard everywhere. Without this, valleys would be straight lines.
                 double rock = noise.layered((startX + x) / 5.3, (startZ + z) / 5.3, 2, 0.6);
                 double grain = (noise.hash(startX + x, startZ + z) & 0xFFFF) / 65535.0 - 0.5;
+                hard[cell] = (float) (1 + 0.45 * noise.layered((startX + x) / 41.0 + 7.7, (startZ + z) / 41.0, 2, 0.5));
                 uneven[cell] = (float) Noise.clamp(1 + 0.45 * rock + 0.45 * grain, 0.5, 1.6);
             }
         }
@@ -199,7 +201,9 @@ final class Landscape {
                 }
 
                 double slope = hardness[cell] * uneven[cell] * Math.pow(flow.water[cell], -CONCAVITY);
-                slope = Math.min(slope, steepest);
+                // Mountains have gentle feet of loose stones, and steep tops of bare rock.
+                double top = 0.72 + 1.0 * Noise.smoothstep(50, 300, shaped[down]);
+                slope = Math.min(slope, steepest * top * hard[cell]);
                 shaped[cell] = (float) Math.min(shaped[down] + slope * flow.distance[cell] * CELL,
                         Math.max(limit[cell], shaped[down] + 0.02));
             }

@@ -54,7 +54,19 @@ public record SteepGround(TerrainSettings settings) implements SurfaceRules.Cond
                 steep = terrain.steepness(x, z) > limit;
             }
 
-            return steep;
+            return steep || this.isOnRock();
+        }
+
+        /** The sides of arches and spikes are bare, but there can be grass in the middle of their tops. */
+        private boolean isOnRock() {
+            int y = context.blockY;
+
+            if (terrain.rock(x, y, z) <= 0) {
+                return false;
+            }
+
+            return terrain.rock(x + 6, y, z) <= 0 || terrain.rock(x - 6, y, z) <= 0 || terrain.rock(x, y, z + 6) <= 0
+                    || terrain.rock(x, y, z - 6) <= 0;
         }
     }
 }

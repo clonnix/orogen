@@ -17,7 +17,8 @@ public enum Preset {
     FJORDS(Map.ofEntries(
             Map.entry(Setting.LAND_AMOUNT, 0.5), Map.entry(Setting.CONTINENT_SIZE, 2200.0),
             Map.entry(Setting.COAST_DETAIL, 1.0), Map.entry(Setting.CLIFF_COASTS, 0.85),
-            Map.entry(Setting.ISLANDS, 0.8), Map.entry(Setting.MOUNTAIN_AMOUNT, 0.65),
+            Map.entry(Setting.ISLANDS, 0.8), Map.entry(Setting.SEA_ARCHES, 0.9),
+            Map.entry(Setting.SEA_STACKS, 0.9), Map.entry(Setting.ROCK_SPIKES, 0.6), Map.entry(Setting.MOUNTAIN_AMOUNT, 0.65),
             Map.entry(Setting.MOUNTAIN_HEIGHT, 360.0), Map.entry(Setting.RIVER_WIDTH, 34.0),
             Map.entry(Setting.RIVER_DEPTH, 16.0), Map.entry(Setting.TEMPERATURE, -0.3),
             Map.entry(Setting.SNOW_LINE, 260.0))),

@@ -35,7 +35,7 @@ Do not combine it with another mod's *terrain* and expect a mix. A world has one
 
 | Part | What it does |
 |---|---|
-| `core` | The terrain itself, without any Minecraft code. `Terrain` works out the height, river and climate of one place, `Landscape` simulates how water shapes the valleys, `Erosion` adds small gullies. |
+| `core` | The terrain itself, without any Minecraft code. `Terrain` works out the height, river and climate of one place, `Landscape` simulates how water shapes the valleys, `Erosion` adds small gullies, `Landmarks` has arches, spikes and caverns. |
 | `neoforge` | `TerrainFunction` hands those numbers to Minecraft's own noise generator, which adds caves, ores, water and biomes. |
 
 Coasts, large rivers and mountain ranges are calculated for every place alone. The valleys between them are simulated in tiles
@@ -57,7 +57,7 @@ All code is written for this mod. Ideas came from:
 | Mod | Idea |
 |---|---|
 | ReTerraForged | Settings in categories with a live map, and own terrain on Minecraft's noise router |
-| Lithosphere | A different kind of river valley per region, lakes in low land, and karst rock towers |
+| Lithosphere | A different kind of river valley per region, lakes in low land, and rocks in the sea like karst |
 | JJThunder To The Max | High mountains above calm plains, and a taller world |
 | Terrain Diffusion | Biomes that follow slope, height and temperature |
 

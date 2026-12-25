@@ -32,6 +32,12 @@ public final class TerrainFunction implements DensityFunction {
         WEIRDNESS(-1, 1),
         TEMPERATURE(-1, 1),
         HUMIDITY(-1, 1),
+        /** Blocks that cliffs are moved up or down, different at each height. */
+        ROUGHNESS(-40, 40),
+        /** Above 0 in rocks that one height cannot describe, such as arches. */
+        ROCK(-1, 1),
+        /** Below 0 in caverns and sea caves. */
+        HOLLOW(-1, 1),
         /** Added to the shape of caves. The higher these are, the fewer caves are left. */
         ENTRANCE_CLOSING(0, 64),
         CAVE_CLOSING(0, 64);
@@ -91,6 +97,18 @@ public final class TerrainFunction implements DensityFunction {
             return 0;
         }
 
+        if (field == Field.ROUGHNESS) {
+            return terrain.roughness(context.blockX(), context.blockY(), context.blockZ());
+        }
+
+        if (field == Field.ROCK) {
+            return Math.clamp(terrain.rock(context.blockX(), context.blockY(), context.blockZ()) * 0.1, -1, 1);
+        }
+
+        if (field == Field.HOLLOW) {
+            return Math.clamp(terrain.hollow(context.blockX(), context.blockY(), context.blockZ()) * -0.1, -1, 1);
+        }
+
         Ground ground = terrain.block(context.blockX(), context.blockZ());
 
         return switch (field) {
@@ -101,7 +119,7 @@ public final class TerrainFunction implements DensityFunction {
             case WEIRDNESS -> ground.weirdness;
             case TEMPERATURE -> ground.temperature;
             case HUMIDITY -> ground.humidity;
-            case ENTRANCE_CLOSING, CAVE_CLOSING -> constant;
+            case ROUGHNESS, ROCK, HOLLOW, ENTRANCE_CLOSING, CAVE_CLOSING -> constant;
         };
     }
 

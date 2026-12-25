@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:range_choice",
+  "input": "orogen:ground",
+  "min_inclusive": -5.0,
+  "max_exclusive": 6.5,
+  "when_in_range": {
+    "type": "minecraft:add",
+    "argument1": "orogen:ground",
+    "argument2": {
+      "type": "minecraft:mul",
+      "argument1": 0.15,
+      "argument2": {
+        "type": "orogen:terrain",
+        "field": "roughness",
+        "seed": "orogen:seed"
+      }
+    }
+  },
+  "when_out_of_range": "orogen:ground"
+}

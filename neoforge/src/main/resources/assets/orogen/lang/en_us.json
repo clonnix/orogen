@@ -80,8 +80,6 @@
   "orogen.setting.cave_entrances.tooltip": "How often caves open up at the surface.",
   "orogen.setting.large_caves": "Large Caves",
   "orogen.setting.large_caves.tooltip": "How many big, open caves there are.",
-  "orogen.setting.rock_towers": "Rock Towers",
-  "orogen.setting.rock_towers.tooltip": "Groups of steep rocks with green tops, in shallow sea and on low land near the coast.",
   "orogen.setting.side_valleys": "Side Valleys",
   "orogen.setting.side_valleys.tooltip": "How deep the smaller valleys are that lead down to the rivers. Streams from other mods like to follow them.",
   "orogen.setting.lakes": "Lakes",
@@ -91,5 +89,18 @@
   "orogen.update.terrain": "Orogen %s changes the terrain",
   "orogen.update.terrain.explanation": "New worlds will look better. In Orogen worlds that you already have, new areas will not fit to the parts you have explored: there will be walls between them. Do you want to update?",
   "orogen.update.terrain.yes": "Update",
-  "orogen.update.terrain.no": "Keep My Version"
+  "orogen.update.terrain.no": "Keep My Version",
+  "orogen.category.landmarks": "Landmarks",
+  "orogen.setting.rock_ledges": "Rock Ledges",
+  "orogen.setting.rock_ledges.tooltip": "How much the layers of rock show in steep mountains, as cliffs with ledges between them.",
+  "orogen.setting.sea_arches": "Sea Arches",
+  "orogen.setting.sea_arches.tooltip": "How often there are arches of rock in the sea. Most of them stand at wild coasts with cliffs.",
+  "orogen.setting.sea_stacks": "Sea Stacks",
+  "orogen.setting.sea_stacks.tooltip": "How many single, tall rocks stand in the sea in front of wild coasts.",
+  "orogen.setting.rock_spikes": "Rock Spikes",
+  "orogen.setting.rock_spikes.tooltip": "How often groups of pointed rocks stand in the mountains.",
+  "orogen.setting.sea_caves": "Sea Caves",
+  "orogen.setting.sea_caves.tooltip": "How many cliffs have a cave that boats can sail into.",
+  "orogen.setting.giant_caverns": "Giant Caverns",
+  "orogen.setting.giant_caverns.tooltip": "How many huge halls there are deep underground. Tunnels connect them, and some lead up to the surface."
 }

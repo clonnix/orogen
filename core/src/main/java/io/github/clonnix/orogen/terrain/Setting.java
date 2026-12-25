@@ -9,7 +9,7 @@ public enum Setting {
     CONTINENT_SIZE(Category.CONTINENTS, 500, 10000, 100, 3200),
     LAND_AMOUNT(Category.CONTINENTS, 0.1, 1, 0.01, 0.62),
     COAST_DETAIL(Category.CONTINENTS, 0, 1, 0.05, 0.5),
-    CLIFF_COASTS(Category.CONTINENTS, 0, 1, 0.05, 0.35),
+    CLIFF_COASTS(Category.CONTINENTS, 0, 1, 0.05, 0.45),
     ISLANDS(Category.CONTINENTS, 0, 1, 0.05, 0.35),
     OCEAN_DEPTH(Category.CONTINENTS, 15, 110, 1, 45),
 
@@ -18,13 +18,13 @@ public enum Setting {
     HILL_HEIGHT(Category.LAND, 0, 120, 1, 32),
     LAND_RISE(Category.LAND, 0, 100, 1, 24),
     PLATEAUS(Category.LAND, 0, 1, 0.05, 0.3),
-    ROCK_TOWERS(Category.LAND, 0, 1, 0.05, 0.3),
 
     MOUNTAIN_AMOUNT(Category.MOUNTAINS, 0, 1, 0.05, 0.4),
     MOUNTAIN_HEIGHT(Category.MOUNTAINS, 40, 1800, 10, 430),
     RANGE_SPACING(Category.MOUNTAINS, 800, 8000, 100, 3000),
     PEAK_SIZE(Category.MOUNTAINS, 200, 2000, 25, 850),
     STEEPNESS(Category.MOUNTAINS, 0, 1, 0.05, 0.5),
+    ROCK_LEDGES(Category.MOUNTAINS, 0, 1, 0.05, 0.6),
 
     EROSION_STRENGTH(Category.EROSION, 0, 2, 0.05, 1),
     GULLY_WIDTH(Category.EROSION, 40, 400, 10, 120),
@@ -37,6 +37,12 @@ public enum Setting {
     SIDE_VALLEYS(Category.RIVERS, 0, 1, 0.05, 1),
     LAKES(Category.RIVERS, 0, 1, 0.05, 0.4),
 
+    SEA_ARCHES(Category.LANDMARKS, 0, 1, 0.05, 0.5),
+    SEA_STACKS(Category.LANDMARKS, 0, 1, 0.05, 0.5),
+    ROCK_SPIKES(Category.LANDMARKS, 0, 1, 0.05, 0.35),
+    SEA_CAVES(Category.LANDMARKS, 0, 1, 0.05, 0.5),
+    GIANT_CAVERNS(Category.LANDMARKS, 0, 1, 0.05, 0.5),
+
     CLIMATE_SIZE(Category.CLIMATE, 500, 10000, 100, 2400),
     TEMPERATURE(Category.CLIMATE, -1, 1, 0.05, 0),
     HUMIDITY(Category.CLIMATE, -1, 1, 0.05, 0),
@@ -46,7 +52,7 @@ public enum Setting {
     CAVE_ENTRANCES(Category.CAVES, 0, 1, 0.05, 0.6),
     LARGE_CAVES(Category.CAVES, 0, 1, 0.05, 1);
 
-    public enum Category { WORLD, CONTINENTS, LAND, MOUNTAINS, EROSION, RIVERS, CLIMATE, CAVES }
+    public enum Category { WORLD, CONTINENTS, LAND, MOUNTAINS, EROSION, RIVERS, LANDMARKS, CLIMATE, CAVES }
 
     public final Category category;
     public final double min;

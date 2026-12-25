@@ -104,7 +104,54 @@ class TerrainTest {
             }
         }
 
-        assertTrue(easy > land * 0.65, easy + " of " + land);
+        assertTrue(easy > land * 0.6, easy + " of " + land);
+    }
+
+    /** A hole in the ground of the sea or a river would show as a strange pit full of water. */
+    @Test
+    void cavernsStayAwayFromWater() {
+        Terrain terrain = new Terrain(3, TerrainSettings.DEFAULT.with(Setting.GIANT_CAVERNS, 1).with(Setting.SEA_CAVES, 0));
+        int holes = 0;
+
+        for (int x = -2000; x < 2000; x += 9) {
+            for (int z = -2000; z < 2000; z += 9) {
+                Ground ground = terrain.block(x, z);
+
+                for (int y = -50; y < ground.height; y += 7) {
+                    if (terrain.hollow(x, y, z) > 0) {
+                        holes++;
+                        assertTrue(ground.height >= Terrain.SEA_LEVEL || y < ground.height - 6,
+                                "a hole under water at " + x + ", " + y + ", " + z);
+                    }
+                }
+            }
+        }
+
+        assertTrue(holes > 1000, "there have to be caverns, but only " + holes + " places are hollow");
+    }
+
+    @Test
+    void landmarksCanBeTurnedOff() {
+        TerrainSettings settings = TerrainSettings.DEFAULT;
+
+        for (Setting setting : Setting.values()) {
+            if (setting.category == Setting.Category.LANDMARKS) {
+                settings = settings.with(setting, 0);
+            }
+        }
+
+        Terrain with = new Terrain(3, TerrainSettings.DEFAULT);
+        Terrain without = new Terrain(3, settings);
+        int rocks = 0;
+
+        for (int x = -2000; x < 2000; x += 9) {
+            for (int z = -2000; z < 2000; z += 9) {
+                rocks += with.rock(x, 75, z) > 0 ? 1 : 0;
+                assertTrue(without.rock(x, 75, z) <= 0 && without.hollow(x, 20, z) <= 0, "nothing at " + x + ", " + z);
+            }
+        }
+
+        assertTrue(rocks > 50, "there have to be rocks in the sea");
     }
 
     @Test

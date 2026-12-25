@@ -90,6 +90,37 @@ final class Noise {
         return GRADIENT_X[direction] * dx + GRADIENT_Z[direction] * dz;
     }
 
+    /** The same kind of noise with a height as well, for rocks that hang over. */
+    double solid(double x, double y, double z) {
+        int cellX = floor(x);
+        int cellY = floor(y);
+        int cellZ = floor(z);
+        double dx = x - cellX;
+        double dy = y - cellY;
+        double dz = z - cellZ;
+        double fadeX = dx * dx * (3 - 2 * dx);
+        double fadeY = dy * dy * (3 - 2 * dy);
+        double fadeZ = dz * dz * (3 - 2 * dz);
+        double[] layers = new double[2];
+
+        for (int i = 0; i < 2; i++) {
+            double north = lerp(fadeX, corner(cellX, cellY + i, cellZ, dx, dy - i, dz),
+                    corner(cellX + 1, cellY + i, cellZ, dx - 1, dy - i, dz));
+            double south = lerp(fadeX, corner(cellX, cellY + i, cellZ + 1, dx, dy - i, dz - 1),
+                    corner(cellX + 1, cellY + i, cellZ + 1, dx - 1, dy - i, dz - 1));
+            layers[i] = lerp(fadeZ, north, south);
+        }
+
+        return lerp(fadeY, layers[0], layers[1]) * 1.5;
+    }
+
+    private double corner(int cellX, int cellY, int cellZ, double dx, double dy, double dz) {
+        int hash = hash(seed + cellY * 0x2545F491, cellX, cellZ);
+        double up = (hash >>> 8 & 0xFF) / 127.5 - 1;
+        double flat = Math.sqrt(1 - Math.min(1, up * up));
+        return (GRADIENT_X[hash & 0xFF] * dx + GRADIENT_Z[hash & 0xFF] * dz) * flat + up * dy;
+    }
+
     static int floor(double value) {
         int whole = (int) value;
         return value < whole ? whole - 1 : whole;
