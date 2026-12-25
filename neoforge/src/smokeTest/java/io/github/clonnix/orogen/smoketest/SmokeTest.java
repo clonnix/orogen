@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import io.github.clonnix.orogen.terrain.Preset;
 import io.github.clonnix.orogen.terrain.Terrain;
 import io.github.clonnix.orogen.terrain.TerrainSettings;
+import io.github.clonnix.orogen.worldgen.NatureFeature;
 import io.github.clonnix.orogen.worldgen.OrogenWorld;
 import io.github.clonnix.orogen.worldgen.Terrains;
 import net.minecraft.Util;
@@ -17,13 +18,19 @@ import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -32,6 +39,7 @@ import org.slf4j.Logger;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /** Presses the same buttons a player would, creates a world, saves screenshots and looks at the blocks that were generated. */
@@ -47,6 +55,8 @@ public final class SmokeTest {
     private CompletableFuture<Void> check;
     /** The highest water that is not the sea, or null. */
     private volatile BlockPos stream;
+    /** The middle of the densest forest, or null. */
+    private volatile BlockPos forest;
     private int step;
     private int wait;
 
@@ -101,11 +111,11 @@ public final class SmokeTest {
             }
             case 2 -> {
                 this.save("1-settings");
-                press(screen, "orogen.category.mountains");
+                press(screen, "orogen.category.nature");
                 this.next(20);
             }
             case 3 -> {
-                this.save("2-mountains");
+                this.save("2-nature");
                 // Turns the presets one further, and starts from a quick zoom.
                 pressStartingWith(screen, "orogen.screen.preset");
                 this.next(200);
@@ -166,6 +176,16 @@ public final class SmokeTest {
             }
             case 10 -> {
                 this.save("6-highest-water");
+
+                if (forest != null) {
+                    // On the ground at the edge of the forest, like a player would see it.
+                    this.command("tp @a %d %d %d 45 12".formatted(forest.getX() + 20, forest.getY() + 12, forest.getZ() - 20));
+                }
+
+                this.next(400);
+            }
+            case 11 -> {
+                this.save("7-forest");
                 LOGGER.info("SMOKE TEST PASSED");
                 Runtime.getRuntime().halt(0);
             }
@@ -183,9 +203,11 @@ public final class SmokeTest {
         int trees = 0;
         int highWater = 0;
         BlockPos highest = null;
+        int mostTrees = 0;
 
         for (int chunkX = -CHUNKS_AROUND; chunkX <= CHUNKS_AROUND; chunkX++) {
             for (int chunkZ = -CHUNKS_AROUND; chunkZ <= CHUNKS_AROUND; chunkZ++) {
+                int before = trees;
                 LevelChunk chunk = level.getChunk((spawn.getX() >> 4) + chunkX, (spawn.getZ() >> 4) + chunkZ);
 
                 for (int x = 0; x < 16; x += 4) {
@@ -215,6 +237,12 @@ public final class SmokeTest {
                         }
                     }
                 }
+
+                if (trees - before > mostTrees) {
+                    mostTrees = trees - before;
+                    BlockPos middle = chunk.getPos().getMiddleBlockPosition(0);
+                    forest = middle.atY((int) terrain.block(middle.getX(), middle.getZ()).height);
+                }
             }
         }
 
@@ -236,9 +264,40 @@ public final class SmokeTest {
             throw new IllegalStateException("Streams Reflowing hardly makes any streams here");
         }
 
+        this.checkTrees(level);
+
         if (trees == 0) {
             throw new IllegalStateException("There are no trees at all");
         }
+    }
+
+    /** Vanilla biomes have only the trees of Orogen, and biomes of other mods keep theirs. */
+    private void checkTrees(ServerLevel level) {
+        var generator = level.getChunkSource().getGenerator();
+        int own = 0;
+        int others = 0;
+
+        for (Holder<Biome> biome : generator.getBiomeSource().possibleBiomes()) {
+            List<PlacedFeature> features = generator.getBiomeGenerationSettings(biome).features().stream()
+                    .flatMap(HolderSet::stream).map(Holder::value).toList();
+            boolean planted = features.stream().flatMap(PlacedFeature::getFeatures)
+                    .anyMatch(feature -> feature.feature() instanceof NatureFeature);
+            boolean trees = features.stream().flatMap(PlacedFeature::getFeatures)
+                    .anyMatch(feature -> feature.config() instanceof TreeConfiguration);
+
+            if (!planted) {
+                throw new IllegalStateException(biome + " has no nature");
+            }
+
+            own += trees ? 0 : 1;
+            others += trees ? 1 : 0;
+
+            if (trees && (biome.is(Biomes.FOREST) || biome.is(Biomes.TAIGA) || biome.is(Biomes.JUNGLE) || biome.is(Biomes.PLAINS))) {
+                throw new IllegalStateException(biome + " still has the trees of Minecraft");
+            }
+        }
+
+        LOGGER.info("SMOKE TEST: {} biomes with only own trees or none, {} biomes that keep theirs", own, others);
     }
 
     private void command(String command) {

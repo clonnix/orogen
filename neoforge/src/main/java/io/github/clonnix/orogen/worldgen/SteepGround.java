@@ -7,7 +7,10 @@ import io.github.clonnix.orogen.terrain.TerrainSettings;
 import net.minecraft.util.KeyDispatchDataCodec;
 import net.minecraft.world.level.levelgen.SurfaceRules;
 
-/** True where the ground is too steep for soil, so that bare rock shows. */
+/**
+ * True where the ground is too steep for soil. New worlds use {@link RockSurface}, but this is saved in worlds from before
+ * version 0.5.
+ */
 public record SteepGround(TerrainSettings settings) implements SurfaceRules.ConditionSource {
     public static final KeyDispatchDataCodec<SteepGround> CODEC = KeyDispatchDataCodec.of(
             RecordCodecBuilder.<SteepGround>mapCodec(instance -> instance.group(

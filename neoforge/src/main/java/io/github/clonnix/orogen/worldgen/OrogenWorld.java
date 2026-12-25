@@ -9,7 +9,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.BiomeSource;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.dimension.LevelStem;
@@ -97,12 +96,8 @@ public final class OrogenWorld {
     }
 
     private static SurfaceRules.RuleSource surface(TerrainSettings settings, SurfaceRules.RuleSource normal) {
-        SurfaceRules.RuleSource rock = SurfaceRules.ifTrue(SurfaceRules.abovePreliminarySurface(),
-                SurfaceRules.ifTrue(new SteepGround(settings),
-                        SurfaceRules.ifTrue(SurfaceRules.not(SurfaceRules.isBiome(
-                                        Biomes.BADLANDS, Biomes.ERODED_BADLANDS, Biomes.WOODED_BADLANDS)),
-                                SurfaceRules.ifTrue(SurfaceRules.UNDER_FLOOR,
-                                        SurfaceRules.state(Blocks.STONE.defaultBlockState())))));
+        SurfaceRules.RuleSource rock = SurfaceRules.ifTrue(SurfaceRules.not(SurfaceRules.isBiome(
+                Biomes.BADLANDS, Biomes.ERODED_BADLANDS, Biomes.WOODED_BADLANDS)), new RockSurface(settings));
         return SurfaceRules.sequence(rock, normal);
     }
 }

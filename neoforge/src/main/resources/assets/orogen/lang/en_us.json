@@ -102,5 +102,22 @@
   "orogen.setting.sea_caves": "Sea Caves",
   "orogen.setting.sea_caves.tooltip": "How many cliffs have a cave that boats can sail into.",
   "orogen.setting.giant_caverns": "Giant Caverns",
-  "orogen.setting.giant_caverns.tooltip": "How many huge halls there are deep underground. Tunnels connect them, and some lead up to the surface."
+  "orogen.setting.giant_caverns.tooltip": "How many huge halls there are deep underground. Tunnels connect them, and some lead up to the surface.",
+  "orogen.category.nature": "Nature",
+  "orogen.setting.own_trees": "Own Trees",
+  "orogen.setting.own_trees.tooltip": "1 for the trees of Orogen, 0 for those of Minecraft. Biomes of other mods always keep their own trees.",
+  "orogen.setting.forest_density": "Forest Density",
+  "orogen.setting.forest_density.tooltip": "How many trees there are. 0 for none.",
+  "orogen.setting.tree_size": "Tree Size",
+  "orogen.setting.tree_size.tooltip": "More small trees, or more large and old ones.",
+  "orogen.setting.fallen_wood": "Fallen Wood",
+  "orogen.setting.fallen_wood.tooltip": "How often old logs lie in the forest.",
+  "orogen.setting.boulders": "Boulders",
+  "orogen.setting.boulders.tooltip": "How many large stones lie below cliffs, in cold land and at mountain rivers.",
+  "orogen.setting.rock_colors": "Rock Colors",
+  "orogen.setting.rock_colors.tooltip": "How many layers of cliffs are another kind of rock than plain stone.",
+  "orogen.setting.rain_shadow": "Rain Shadow",
+  "orogen.setting.rain_shadow.tooltip": "How much mountains catch the rain. Wind comes from the west, so land to the east of them is drier.",
+  "orogen.setting.dunes": "Dunes",
+  "orogen.setting.dunes.tooltip": "How often deserts have high waves of sand."
 }

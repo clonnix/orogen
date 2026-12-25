@@ -12,6 +12,10 @@ public final class Ground {
     /** Blocks to the middle of the nearest river. */
     public double riverDistance;
     public boolean river;
+    /** How cold it is because of the height: 0 in valleys, and 1 where snow stays all year. */
+    public double cold;
+    /** From -1 for ground that faces the sun in the south to 1 for ground that faces north. */
+    public double shade;
 
     public double continentalness;
     public double erosion;

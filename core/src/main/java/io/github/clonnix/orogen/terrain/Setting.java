@@ -47,12 +47,21 @@ public enum Setting {
     TEMPERATURE(Category.CLIMATE, -1, 1, 0.05, 0),
     HUMIDITY(Category.CLIMATE, -1, 1, 0.05, 0),
     SNOW_LINE(Category.CLIMATE, 120, 1500, 10, 340),
+    RAIN_SHADOW(Category.CLIMATE, 0, 1, 0.05, 0.6),
+    DUNES(Category.CLIMATE, 0, 1, 0.05, 0.6),
     BARE_ROCK(Category.CLIMATE, 0, 1, 0.05, 0.5),
+
+    OWN_TREES(Category.NATURE, 0, 1, 1, 1),
+    FOREST_DENSITY(Category.NATURE, 0, 2, 0.05, 1),
+    TREE_SIZE(Category.NATURE, 0, 1, 0.05, 0.5),
+    FALLEN_WOOD(Category.NATURE, 0, 1, 0.05, 0.5),
+    BOULDERS(Category.NATURE, 0, 1, 0.05, 0.5),
+    ROCK_COLORS(Category.NATURE, 0, 1, 0.05, 0.6),
 
     CAVE_ENTRANCES(Category.CAVES, 0, 1, 0.05, 0.6),
     LARGE_CAVES(Category.CAVES, 0, 1, 0.05, 1);
 
-    public enum Category { WORLD, CONTINENTS, LAND, MOUNTAINS, EROSION, RIVERS, LANDMARKS, CLIMATE, CAVES }
+    public enum Category { WORLD, CONTINENTS, LAND, MOUNTAINS, EROSION, RIVERS, LANDMARKS, CLIMATE, NATURE, CAVES }
 
     public final Category category;
     public final double min;

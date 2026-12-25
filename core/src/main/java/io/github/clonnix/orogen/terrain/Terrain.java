@@ -46,6 +46,8 @@ public final class Terrain {
     private final Noise beds;
     private final Noise hardRock;
     private final Noise cliffHeights;
+    private final Noise patches;
+    private final Noise dunes;
     private final Noise lakes;
     private final Noise riverBends;
     private final Noise riverWidths;
@@ -59,6 +61,7 @@ public final class Terrain {
     private final Erosion roughErosion;
     private final Landscape landscape;
     private final Landmarks landmarks;
+    private final Rocks rocks;
 
     private final double scale;
     private final double continentSize;
@@ -88,6 +91,8 @@ public final class Terrain {
     private final double temperatureShift;
     private final double humidityShift;
     private final double snowLine;
+    private final double rainShadow;
+    private final double duneAmount;
     private final double highest;
 
     /** Minecraft asks for the same place many times: once for the height, and once for every number of the biome. */
@@ -115,6 +120,8 @@ public final class Terrain {
         beds = new Noise(seed, 29);
         hardRock = new Noise(seed, 30);
         cliffHeights = new Noise(seed, 31);
+        patches = new Noise(seed, 34);
+        dunes = new Noise(seed, 33);
         lakes = new Noise(seed, 26);
         riverBends = new Noise(seed, 21);
         riverWidths = new Noise(seed, 15);
@@ -151,6 +158,8 @@ public final class Terrain {
         climateSize = settings.get(Setting.CLIMATE_SIZE);
         temperatureShift = settings.get(Setting.TEMPERATURE);
         humidityShift = settings.get(Setting.HUMIDITY);
+        rainShadow = settings.get(Setting.RAIN_SHADOW);
+        duneAmount = settings.get(Setting.DUNES);
         snowLine = settings.get(Setting.SNOW_LINE);
         highest = settings.worldTop() - ROOM_ABOVE;
 
@@ -160,6 +169,7 @@ public final class Terrain {
         erosion = new Erosion(new Noise(seed, 20), 0.5 * erosionStrength, gullyWidth, layers);
         roughErosion = new Erosion(new Noise(seed, 20), 1, 340 * scale, 5);
         landscape = new Landscape(this::landWithoutWater, new Noise(seed, 24), 0.52 + 0.66 * steepness);
+        rocks = new Rocks(this, seed, settings);
         landmarks = new Landmarks(this, seed, settings);
     }
 
@@ -312,13 +322,15 @@ public final class Terrain {
             height += gullies.at(x, z, slopeX, slopeZ, here.peak) * land * relief;
         }
 
-        height = addLake(x, z, addLedges(x, z, height, slope), here);
+        height = addDunes(x, z, addLake(x, z, addLedges(x, z, height, slope), here), here);
         height = limit(height);
         Ground ground = new Ground();
         ground.inland = here.inland;
         ground.mountain = here.mountain;
         ground.riverDistance = here.riverDistance;
         ground.steepness = slope;
+        // The ground faces north when it gets higher towards the south.
+        ground.shade = slopeZ / (1 + slope);
         ground.height = carveRiver(x, z, height, here, ground);
         addClimate(x, z, ground, here);
         return ground;
@@ -346,8 +358,13 @@ public final class Terrain {
         return height + (step - part) * thickness * rocky;
     }
 
-    Landmarks landmarks() {
-        return landmarks;
+    /** Smooth random areas for things that grow, from about -1 to 1. Different numbers give different areas. */
+    public double patches(int number, double x, double z) {
+        return patches.layered(x + number * 171.3, z - number * 93.7, 3, 0.5);
+    }
+
+    public Rocks rocks() {
+        return rocks;
     }
 
     /** For looking for a coast: below 0 is sea. */
@@ -450,11 +467,7 @@ public final class Terrain {
         }
 
         // Mountain ranges follow lines, like where two plates of the earth meet, instead of being round blobs.
-        double line = 1.1 - rounded(ranges.layered(wx / rangeSpacing, wz / rangeSpacing, 2, 0.35)) * 2.4;
-        double gaps = rangeGaps.layered(wx / (rangeSpacing * 1.3), wz / (rangeSpacing * 1.3), 2, 0.5);
-        double start = 1.12 - 1.05 * mountainAmount;
-        double mountain = mountainAmount == 0 ? 0 : smoothstep(start - 0.42, start + 0.34, line + gaps * 0.75);
-        mountain *= smoothstep(0.015, 0.2, inland);
+        double mountain = range(wx, wz) * smoothstep(0.015, 0.2, inland);
         shape.mountain = mountain;
 
         // Sharp crests that branch, mixed with round tops. The steeper the player wants it, the more crests.
@@ -506,6 +519,18 @@ public final class Terrain {
      */
     private static double rounded(double value) {
         return Math.sqrt(value * value + 0.0081);
+    }
+
+    /** How much a mountain range is here, from 0 to 1, if there is land. */
+    private double range(double x, double z) {
+        if (mountainAmount == 0) {
+            return 0;
+        }
+
+        double line = 1.1 - rounded(ranges.layered(x / rangeSpacing, z / rangeSpacing, 2, 0.35)) * 2.4;
+        double gaps = rangeGaps.layered(x / (rangeSpacing * 1.3), z / (rangeSpacing * 1.3), 2, 0.5);
+        double start = 1.12 - 1.05 * mountainAmount;
+        return smoothstep(start - 0.42, start + 0.34, line + gaps * 0.75);
     }
 
     private double depth(double x, double z, double out, double cliff) {
@@ -571,13 +596,64 @@ public final class Terrain {
         double bed = SEA_LEVEL - 1 - riverDepth * (1 - middle * middle);
         double carved = lerp(smoothstep(width * 0.9, bank, shape.riverDistance), bed, height);
         ground.river = carved < SEA_LEVEL;
+
+        // Gravel that the river has left behind, mostly where it comes out of the mountains with many stones.
+        double stones = riverWidths.layered(x / 60 + 71.3, z / 60, 2, 0.5) - 0.42 + 0.22 * smoothstep(0.02, 0.4, shape.mountain);
+
+        if (stones > 0 && middle < 0.75 && shape.inland > 0.12) {
+            carved = Math.min(SEA_LEVEL + 0.9, carved + stones * 60);
+            ground.river = carved < SEA_LEVEL;
+        }
+
         return Math.min(height, carved);
+    }
+
+    /** Sand that the wind has blown together. The side towards the wind is long, and the other one steep. */
+    private double addDunes(double x, double z, double height, Shape shape) {
+        if (duneAmount == 0 || shape.inland < 0.06 || shape.riverDistance < 70 || shape.relief > 40
+                || height < SEA_LEVEL + 3 || baseTemperature(x, z) < 0.5) {
+            return height;
+        }
+
+        double dry = smoothstep(0.1, -0.15, baseHumidity(x, z)) * smoothstep(0.5, 0.65, baseTemperature(x, z));
+        double sandy = dry * smoothstep(-0.2, 0.25, dunes.layered(x / 600, z / 600, 2, 0.5)) * duneAmount
+                * smoothstep(70, 140, shape.riverDistance) * smoothstep(40, 22, shape.relief);
+
+        if (sandy == 0) {
+            return height;
+        }
+
+        double wave = (x + 46 * dunes.layered(x / 130 + 9.1, z / 130, 2, 0.5) + 0.25 * z) / 74;
+        double part = wave - Noise.floor(wave);
+        double shapeOfDune = part < 0.74 ? smoothstep(0, 0.74, part) : smoothstep(1, 0.74, part);
+        double tall = 9 + 8 * dunes.layered(x / 210, z / 210 + 5.3, 2, 0.5);
+        return height + Math.max(0, tall) * shapeOfDune * sandy;
+    }
+
+    private double baseTemperature(double x, double z) {
+        return temperatures.layered(x / climateSize, z / climateSize, 3, 0.35) * 1.5 + temperatureShift;
+    }
+
+    /**
+     * The wind comes from the west. Mountains force it up, so it rains on their western side, and the land behind them stays
+     * dry.
+     */
+    private double baseHumidity(double x, double z) {
+        double humidity = humidities.layered(x / (climateSize * 0.8), z / (climateSize * 0.8), 3, 0.38) * 1.5 + humidityShift;
+
+        if (rainShadow > 0) {
+            double before = Math.max(range(x - 260, z), Math.max(range(x - 600, z), 0.7 * range(x - 1000, z)));
+            double here = range(x + 180, z);
+            humidity += rainShadow * (0.45 * here * (1 - before) - 0.6 * before * (1 - 0.6 * here));
+        }
+
+        return humidity;
     }
 
     private void addClimate(double x, double z, Ground ground, Shape shape) {
         double height = ground.height;
-        double temperature = temperatures.layered(x / climateSize, z / climateSize, 3, 0.35) * 1.5 + temperatureShift;
-        double humidity = humidities.layered(x / (climateSize * 0.8), z / (climateSize * 0.8), 3, 0.38) * 1.5 + humidityShift;
+        double temperature = baseTemperature(x, z);
+        double humidity = baseHumidity(x, z);
         // Ragged borders between biomes, instead of smooth curves.
         temperature += climateEdges.layered(x / 140, z / 140, 3, 0.55) * 0.12;
         humidity += climateEdges.layered(x / 140 + 57.1, z / 140 + 13.9, 3, 0.55) * 0.12;
@@ -586,7 +662,11 @@ public final class Terrain {
         // It gets colder on the way up, and hot places have snow only much higher up than cold ones.
         double coldStart = Math.min(130, snowLine * 0.6);
         double cooling = Math.max(0, height - coldStart) / (snowLine - coldStart);
-        temperature = clamp(temperature, -1, 1) - 0.4 * cooling;
+        // Snow and the last trees reach farther down on slopes without sun.
+        cooling += 0.16 * ground.shade * smoothstep(0.1, 0.5, cooling);
+        temperature = clamp(temperature, -1, 1);
+        ground.cold = cooling - Math.max(0, temperature) * 0.35;
+        temperature -= 0.4 * cooling;
         ground.temperature = clamp(temperature, -1, 1);
         ground.humidity = clamp(humidity, -1, 1);
 
